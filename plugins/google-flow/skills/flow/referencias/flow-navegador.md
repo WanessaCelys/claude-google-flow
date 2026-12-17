@@ -7,13 +7,16 @@
 - O endereço do projeto usado fica em `~/.config/flow/flow-projeto.txt`. Apague esse arquivo para o script criar um projeto novo.
 - Abre a tela sempre com `?hl=pt-BR` (botões em português).
 - Antes de gerar, confere o "A geração vai usar N créditos" do Flow e marca sempre 1 cópia (x1).
+- Marca as referências com `@`. Só envia a imagem que ainda não está no projeto, com o nome `<arquivo>_<código do conteúdo>`, e é por esse código que a acha depois.
 - Baixa a mídia nova pelo link direto (`flow-content.google/...` ou `flow.google.com/asb/...`) e recusa arquivo pequeno (miniatura).
 
 ## Pelo Chrome, passo a passo
-- Endereço: **https://flow.google.com** → "Novo projeto".
-- **Saldo:** avatar no canto superior direito → "N créditos do Google Flow". Nunca clique em "Fazer upgrade" nem "Adicionar créditos".
-- **Configuração:** botão ao lado da seta de enviar (mostra, por exemplo, "Vídeo · 720p · 10s · x1"). Ali: Imagem ou Vídeo; para vídeo, **Elementos** (a imagem como referência) ou **Frames** (quadro inicial e final); formato; modelo; **720p**; duração; **x1**. O menu mostra "A geração vai usar N créditos": confira com a pessoa antes de enviar.
-- **Enviar imagem de referência:** "+" ao lado da caixa → "Fazer upload de mídia" → escolha o arquivo → clique nele na lista → "Incluir no comando".
+- Endereço: **https://flow.google.com** → "Novo projeto" (no layout novo, dentro da aba "Projetos").
+- **Dois layouts (dez/2026):** no comum, o botão de configuração fica ao lado da seta e o "Agente do Flow" precisa estar desligado. No novo, a caixa de comando é do agente ("Nova conversa"): digite `/` e escolha **/image** ou **/video** para gerar direto, e o botão de configuração aparece. Se um aviso de novidades ("1 / 5") cobrir a tela, clique em "Pular".
+- **Saldo:** avatar (canto superior direito ou, no layout novo, inferior esquerdo) → "N créditos do Google Flow". Nunca clique em "Fazer upgrade" nem "Adicionar créditos".
+- **Configuração:** botão ao lado da seta de enviar (mostra, por exemplo, "Vídeo · 720p · 10s · x1"). Ali: Imagem ou Vídeo; para vídeo, **Elementos** (a imagem como referência) ou **Frames** (quadro inicial e final); formato (na imagem é uma lista suspensa); modelo; **720p**; duração; **x1**. O menu mostra "A geração vai usar N créditos": confira com a pessoa antes de enviar.
+- **Imagem que já está no projeto:** não envie de novo. Na caixa do comando, digite `@`, busque pelo nome e clique nela: ela entra no texto e fica presa ao pedido. Repita para cada imagem, na ordem que o prompt cita, e escreva o texto depois.
+- **Enviar imagem de referência (só na 1ª vez):** "+" ao lado da caixa → "Fazer upload de mídia" → escolha o arquivo → espere a rodinha da miniatura sumir (antes disso o Flow ignora o clique) → clique nele na lista → "Incluir no comando".
 - **Escrever o pedido:** a caixa do comando (não a busca do topo). "Apagar comando" limpa.
 - **Gerar:** clique na seta ("Iniciar geração"). Enter às vezes só quebra a linha.
 - **Baixar:** abra a mídia → "Baixar mídia" → **"Tamanho original"**. Vai para a pasta Downloads; confira pelo horário que é o arquivo certo.

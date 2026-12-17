@@ -9,7 +9,7 @@
 
 ## Como o robô escolhe a conta
 - **Imagem:** a primeira conta liberada (não gasta crédito); com `FLOW_CONTAS=3`, usa a conta 3.
-- **Vídeo:** lê o saldo das contas na ordem e usa a primeira que paga o clipe inteiro. Se nenhuma paga, para sem gastar.
+- **Vídeo:** lê o saldo das contas na ordem e usa a primeira que paga o clipe inteiro. Se nenhuma paga, para sem gastar. Para clipes acima de 10 s, limite à conta com plano pago (`FLOW_CONTAS`): a gratuita vai só até 10 s e o robô para.
 - Ordem padrão: 1, 2, 3. Para usar primeiro as contas grátis, crie `~/.config/flow/config.json` com `{"ordem": [2, 3, 1]}`.
 - Para limitar às contas liberadas no dia: variável `FLOW_CONTAS=1,3`.
 

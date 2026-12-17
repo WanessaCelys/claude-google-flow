@@ -1,5 +1,20 @@
 # Histórico de versões
 
+## 1.0.1 (17/12/2026)
+
+Correção: o Google mudou a tela e os preços do Flow em dezembro e a 1.0.0 parou de funcionar (travava antes de gerar, sem gastar crédito). **Se você tem a 1.0.0, atualize.**
+
+- **Tela:** funciona com os filtros em ícone, a lista suspensa de formato, o botão "Agente do Flow" e o layout novo com o agente na caixa de comando (usa `/image` e `/video`). Fecha o aviso de novidades que cobria a tela.
+- **Vídeo:** usa o Omni 1.2, porque o Omni 1.1 saiu do Flow em 5/12/2026. O custo agora é de 3 créditos por segundo até 10 s (8 s = 24, 10 s = 30) e 6 por segundo extra até 15 s. Vale qualquer duração de 3 a 15 s.
+- **Conta gratuita:** o Flow limita os clipes a 10 s e não oferece 1080p. O robô lê o limite da conta e avisa, sem gastar.
+- **1080p:** não custa mais 5 créditos. É grátis em clipes de até 10 s e custa 1 crédito por segundo acima disso.
+- **Imagem:** aceita os formatos novos (4:5, 2:3, 3:2, 5:4, 21:9, 4:1, 8:1, 1:4, 1:8) e volta a baixar em tamanho original.
+- **Imagens de referência com `@`:** a imagem sobe uma vez só. Nas próximas gerações o robô a menciona com `@` na caixa do comando, em vez de enviar de novo. Ele reconhece a imagem pelo conteúdo, respeita a ordem e confere as menções antes de gerar.
+- **`opcoes`:** divide em clipes iguais, fecha sempre a duração exata e mostra o que só existe em plano pago.
+- **Proteção nova:** o robô nunca gera com o agente do Flow ligado, porque ele pode gastar créditos por conta própria.
+- **`mapear`:** funciona mesmo quando o Flow muda a tela.
+- A variável `FLOW_OMNI` deixou de existir.
+
 ## 1.0.0 (18/11/2026)
 
 Primeira versão pública.

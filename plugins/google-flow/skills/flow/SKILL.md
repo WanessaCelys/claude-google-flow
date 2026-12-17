@@ -25,7 +25,7 @@ Faça nesta ordem, explicando cada passo em linguagem simples. **Todos os comand
 | Pergunta | Opções | Campo |
 |---|---|---|
 | Formato mais usado? | 9:16 (Reels, TikTok) · 16:9 (YouTube, site) · 1:1 · Depende | `--formato 9:16` / `16:9` / `1:1` / `depende` |
-| Em que resolução você quer baixar os vídeos? | **720p (recomendado)**: o tamanho original do Flow, sem custo extra, ótimo para Reels, TikTok e anúncios · **1080p**: +5 créditos por vídeo, além dos créditos da geração · **Depende do vídeo** | `--download 720p` / `1080p` / `depende` |
+| Em que resolução você quer baixar os vídeos? | **720p (recomendado)**: o tamanho original do Flow, sem custo extra, ótimo para Reels, TikTok e anúncios · **1080p**: só para quem tem plano pago do Google AI; sem custo em clipes de até 10 s e +1 crédito por segundo acima disso · **Depende do vídeo** | `--download 720p` / `1080p` / `depende` |
 | Tem mais de uma conta do Flow e quer que o robô use todas? | Não, só uma (recomendado) · Sim | se sim, siga `referencias/varias-contas.md` |
 
 ```bash
@@ -51,7 +51,7 @@ Para mudar depois: o mesmo comando só com o campo que muda. **Quando uma prefer
 1. Leia as preferências (`flow.py preferencias`).
 2. **Use o prompt da pessoa exatamente como está**, sem reescrever, traduzir ou "melhorar": quem conhece o resultado que quer é ela. Só ajuste os parâmetros do comando (formato, duração, referências). Se notar algo que costuma dar erro (veja `referencias/dicas-flow-omni.md`: texto pedido na imagem, fala longa demais para a duração, marca sem logo anexado), avise em uma linha e pergunte se ela quer mudar. Vários prompts: monte um `lote`, um item por prompt.
 3. **Sem prompt:** peça o prompt. Para **imagem**, se ela pedir que o Claude escreva, use a receita do tipo (`receitas/natural.md` para foto de celular, `institucional.md`, `produto.md`) e mostre o prompt antes de gerar. Prompt de vídeo é dela (ou criado com o Claude na conversa, antes de chamar a skill).
-4. **Duração, formato e estilo são dela.** Se ela não disse a duração de um vídeo, pergunte; mostre a tabela de créditos por duração como informação (10 s é o mais barato por segundo: 1,5 crédito/s), sem escolher por ela.
+4. **Duração, formato e estilo são dela.** Se ela não disse a duração de um vídeo, pergunte; mostre a tabela de créditos por duração como informação (de 3 a 10 s cada segundo custa 3 créditos; de 11 a 15 s, cada segundo extra custa 6), sem escolher por ela.
 5. **Sempre mostre o custo antes de produzir, em toda geração**, mesmo quando for zero. Uma tabela curta: cada item (imagem ou vídeo), duração, resolução, créditos de cada um, o total e o saldo que sobra (`flow.py saldo`). Imagem aparece como "0 créditos". Só gere depois do ok explícito da pessoa; vídeo só com `--confirmo` depois desse ok.
 6. **Depois de gerar, diga quanto gastou e quanto sobrou.** O robô anota cada geração (`flow.py gastos` mostra o acumulado por tipo e por conta; `flow.py saldo`, o saldo de agora).
 
@@ -59,7 +59,7 @@ Para mudar depois: o mesmo comando só com o campo que muda. **Quando uma prefer
 
 Quando o pedido tem várias cenas ou peças (um comercial, uma leva de criativos, uma sequência de fotos), não gere uma por uma. O roteiro, os prompts, as durações e as transições são da pessoa; o trabalho da skill é organizar, mostrar o custo, gerar e juntar. Siga estas etapas, parando para a aprovação dela onde está marcado. O motivo: imagem não gasta crédito e vídeo gasta, então tudo o que puder ser decidido na imagem é decidido antes de qualquer vídeo.
 
-0. **Duração e divisão (antes do storyboard):** quando a pessoa pede um vídeo de X segundos e ainda não disse como dividir, rode `python flow.py opcoes X` (com `--1080p` se ela baixa em 1080p) e mostre as opções: quantos clipes de quantos segundos, a duração final (a mais próxima, quando não fecha exato) e os créditos de cada uma. Ela escolhe; só depois monte o storyboard. Não há limite de duração total; o recomendado é **até 1 minuto** (avise quando passar disso, sem impedir).
+0. **Duração e divisão (antes do storyboard):** quando a pessoa pede um vídeo de X segundos e ainda não disse como dividir, rode `python flow.py opcoes X` (com `--1080p` se ela baixa em 1080p) e mostre as opções: quantos clipes de quantos segundos, os créditos de cada uma e quais só existem em plano pago (clipes acima de 10 s). Ela escolhe; só depois monte o storyboard. Não há limite de duração total; o recomendado é **até 1 minuto** (avise quando passar disso, sem impedir).
 1. **Imagens de referência (pergunte se ela não mandou):** "Tem uma ou mais imagens de referência (cenário, personagem como pessoa, avatar, mascote ou animação 3D, produto, logo)? Pode enviar." Não suponha que existe personagem: muitos vídeos não têm. Personagem, avatar e pessoa são a mesma coisa aqui. Se ela mandou imagens e quer **o mesmo personagem e o mesmo cenário, sem alteração**, ponha `"sem_alteracao": true` no `projeto.json` (ou só na cena): o robô acrescenta no fim de cada prompt "Use only the attached images as reference: keep the character and the setting exactly as they appear in them…", e o storyboard mostra o prompt já com essa frase. Só se o roteiro tiver um personagem (pessoa, avatar, animal, mascote, desenho) que aparece em mais de uma cena e ela não mandou imagem dele, ofereça: "Quer que eu crie primeiro uma imagem do personagem, para ele ficar igual em todas as cenas?" Com imagem pronta (foto, desenho, logo do mascote), ele entra em `personagens` com `"foto"`. Sem imagem, entra com `"prompt_imagem"` (o da pessoa, ou escrito pelo Claude se ela pedir) e o robô gera uma **imagem de referência** antes das cenas, no estilo do vídeo (foto real, animação 3D, desenho...). O motivo: sem referência definida, a primeira cena inventa a aparência e cada cena copia a anterior, e ela vai mudando aos poucos; com a referência aprovada, todas copiam da mesma fonte. Nas cenas em que o personagem aparece, ponha a imagem dele (`personagem_<nome>.jpg` ou a imagem enviada) em `referencias` e, no vídeo, em `imagens_extra` quando a imagem da cena não o mostrar bem.
 2. **Organizar o que a pessoa mandou:** cenas, prompts, durações, imagens de referência e transições vão para o `projeto.json`, sem mudar o conteúdo. Faltou algo (duração de uma cena, qual imagem usar), pergunte.
 3. **Storyboard → aprovação (sempre, mesmo que a pessoa não peça):** escreva `<projeto>/projeto.json` (formato em `referencias/storyboard-modelo.md`) e rode `python flow.py storyboard <projeto>/projeto.json --itens imagens --abrir`. Isso cria e abre `storyboard.html` (barra de tempo no topo com os segundos de cada cena, as transições e a duração final; tabela com créditos; aviso de saldo; cada cena com fala, prompts e transição) e o `itens_imagens.json` do lote. Mostre também o resumo na conversa e espere o ok. A aprovação e os pedidos de mudança são na conversa: para trocar um prompt, uma duração ou uma transição, altere o `projeto.json` e gere o storyboard de novo.
@@ -97,8 +97,8 @@ python flow.py juntar cena01.mp4 cena02.mp4 cena03.mp4 --saida final.mp4 [--tran
 | Imagem (sem crédito) | `python flow.py imagem --prompt-arquivo p.txt --saida img.jpg [--ref outra.jpg] [--formato 9:16]` |
 | Vídeo a partir de imagem | `python flow.py video --prompt-arquivo p.txt --imagem img.jpg --saida clipe.mp4 --segundos 8 --confirmo` |
 | Vídeo só com texto | o mesmo, sem `--imagem` |
-| Vídeo + versão 1080p (+5 créditos) | acrescente `--baixar 1080p` |
-| 1080p de um vídeo já gerado (+5 créditos) | `python flow.py ampliar <link da página do vídeo no Flow> --saida clipe_1080p.mp4 --confirmo` |
+| Vídeo + versão 1080p (só plano pago) | acrescente `--baixar 1080p` |
+| 1080p de um vídeo já gerado (só plano pago; acima de 10 s, `--max N`) | `python flow.py ampliar <link da página do vídeo no Flow> --saida clipe_1080p.mp4 --confirmo` |
 | Várias de uma vez | `python flow.py lote itens.json [--confirmo] [--max N]` |
 | Storyboard visual + itens do lote (sem crédito) | `python flow.py storyboard projeto.json [--itens imagens\|videos] [--abrir]` |
 | Juntar os clipes num vídeo só (sem crédito) | `python flow.py juntar a.mp4 b.mp4 c.mp4 --saida final.mp4 [--transicao corte,suave]` |
@@ -107,34 +107,49 @@ python flow.py juntar cena01.mp4 cena02.mp4 cena03.mp4 --saida final.mp4 [--tran
 | Fechar a janela do robô no fim do trabalho | `python flow.py fechar` |
 | O Flow mudou a tela | `python flow.py mapear` |
 
-- Use `--prompt-arquivo` para prompts longos (evita problema de aspas). `--ref` repete: várias imagens entram juntas (mesma pessoa, mesmo estilo).
+- Use `--prompt-arquivo` para prompts longos (evita problema de aspas). `--ref` repete: várias imagens entram juntas, na ordem (mesma pessoa, mesmo estilo). Imagem já enviada não sobe de novo (veja "Imagens de referência").
 - **O Flow devolve JPEG:** dê nomes `.jpg` às imagens.
-- **Formatos:** imagem 16:9, 4:3, 1:1, 3:4, 9:16. Vídeo 16:9 e 9:16. Sem `--formato`, vale o das preferências (ou 9:16).
-- **Resolução do vídeo:** gerado sempre em **720p**, o tamanho original do Flow e o recomendado. Se a pessoa quiser 1080p, ele é pedido no download (`--baixar 1080p`, +5 créditos por vídeo).
+- **Formatos:** imagem 16:9, 9:16, 1:1, 4:5, 3:4, 4:3, 2:3, 3:2, 5:4, 21:9, 4:1, 8:1, 1:4 e 1:8. Vídeo só 16:9 e 9:16. Sem `--formato`, vale o das preferências (ou 9:16).
+- **Resolução do vídeo:** gerado sempre em **720p**, o tamanho original do Flow e o recomendado. Se a pessoa quiser 1080p, ele é pedido no download (`--baixar 1080p`, só em plano pago).
 - `lote`: JSON com uma lista de `{"tipo": "imagem"|"video", "prompt": "...", "saida": "...", "referencias": [...], "imagem": "...", "segundos": 8, "formato": "9:16", "baixar": "1080p", "max": N}`. Caminhos relativos à pasta do JSON. Pula o que já existe e para na primeira falha, dizendo o que ficou faltando.
 
-## Modelos e créditos (lidos no Flow em 16/11/2026; o Google muda isso, confira com `saldo` e no menu)
+## Imagens de referência: enviar uma vez e depois marcar com @
 
-Imagem: Nano Banana 2.1, sem crédito. Vídeo (720p, 1 cópia), escolhido pela duração:
+Na caixa de comando do Flow, digitar `@` e escolher uma imagem **menciona essa imagem na geração**: ela entra no texto e fica presa ao pedido. Vale para qualquer imagem que já está no projeto, então **não é preciso enviar de novo**.
 
-| Clipe | Modelo | Créditos |
+O robô faz isso sozinho, em imagem e em vídeo:
+- Procura cada `--ref` e cada `--imagem` no projeto do Flow e marca com `@`. Só envia a que ainda não está lá.
+- Reconhece a imagem pelo conteúdo do arquivo, não pelo nome. Se a pessoa retocar a foto e salvar por cima, ele envia a versão nova.
+- Marca na ordem dos comandos. No prompt, "first attached photo" é a primeira `--ref`, "second attached photo" é a segunda.
+- Antes de gerar, confere se as imagens marcadas são as do pedido. Se faltar uma ou a ordem estiver trocada, para sem gerar.
+- Mostra o resumo: `Imagens de referência: 2 marcadas com @ (0 enviadas agora, 2 já estavam no projeto)`.
+
+Cada conta tem o próprio projeto: ao trocar de conta, a imagem é enviada uma vez na conta nova. Por isso, numa sequência com a mesma pessoa ou o mesmo lugar, repita sempre o mesmo arquivo de referência, sem criar cópias recomprimidas.
+
+## Modelos e créditos (conferidos no Flow em 17/12/2026; o Google muda isso, confira com `saldo` e no menu)
+
+Imagem: Nano Banana 2.1, sem crédito. Vídeo: Omni 1.2 Flash (720p, 1 cópia), de 3 a 15 s por clipe:
+
+| Clipe | Créditos | Conta |
 | --- | --- | --- |
-| 4 s | Omni 1.1 Flash | 7 |
-| 6 s | Omni 1.1 Flash | 10 |
-| 8 s | Omni 1.1 Flash | 12 |
-| 10 s | Omni 1.1 Flash | 15 |
-| 11 s | Omni 1.2 Flash | 36 |
-| 12 s | Omni 1.2 Flash | 42 |
-| 15 s | Omni 1.2 Flash | 60 |
+| 4 s | 12 | qualquer uma |
+| 6 s | 18 | qualquer uma |
+| 8 s | 24 | qualquer uma |
+| 10 s | 30 | qualquer uma |
+| 12 s | 42 | só plano pago |
+| 15 s | 60 | só plano pago |
 
-**Download em 1080p (opcional):** depois de gerado, o Flow oferece a versão ampliada em 1080p por **+5 créditos por vídeo** (baixar em 720p, o tamanho original, não tem custo extra além dos créditos da geração; 4K exige upgrade do plano). Some esses 5 créditos na tabela de custo sempre que a preferência for 1080p e passe `--baixar 1080p` no vídeo (ou `"baixar": "1080p"` no item do lote): o robô salva `clipe.mp4` (720p) e `clipe_1080p.mp4`. O robô **não** usa a preferência sozinho, para nenhum crédito sair fora da tabela. O Flow leva alguns minutos ampliando (~1,5 min num vídeo de 15 s). Pedir de novo o 1080p de um vídeo já ampliado não cobrou outra vez (16/11/2026).
+A regra: **3 créditos por segundo até 10 s e 6 por segundo extra de 11 a 15 s**. Toda conta ganha 50 créditos por dia, que não acumulam: na gratuita dá para um vídeo de 10 s, ou dois de 8 s, por dia.
 
-Duração fora da tabela: o robô lê o preço que o Flow mostra e só gera se couber no `--max` aprovado pela pessoa. **O Omni 1.1 sai do Flow em 5/12/2026**; depois disso rode com `FLOW_OMNI=1.2` (o 1.2 custa o dobro nas mesmas durações).
+**Download em 1080p (opcional, só nos planos pagos do Google AI):** depois de gerado, o Flow oferece a versão em 1080p **sem custo em clipes de até 10 s** e por +1 crédito por segundo acima de 10 s (um de 15 s = +5). Se houver custo, some na tabela. Passe `--baixar 1080p` no vídeo (ou `"baixar": "1080p"` no item do lote): o robô salva `clipe.mp4` (720p) e `clipe_1080p.mp4`. Em conta gratuita a opção aparece bloqueada: o robô avisa e fica com o 720p. O robô **não** usa a preferência sozinho, para nenhum crédito sair fora da tabela. O Flow leva alguns minutos ampliando. O 4K (50 créditos, só no plano Ultra) o robô não faz.
+
+Clipe com menos de 3 s ou mais de 15 s o Flow não faz: para vídeos maiores, divida com `flow.py opcoes X`. **O Omni 1.1, que custava metade, saiu do Flow em 5/12/2026.**
 
 ## Proteções (não tire)
 
 - Vídeo só gera com `--confirmo`, depois de a pessoa aprovar o custo. Mostre antes o total de créditos.
 - Confere o saldo e o "A geração vai usar N créditos" do próprio Flow antes de gerar; se divergir do combinado (ou passar do `--max`), para sem gastar.
+- Nunca gera com o agente do Flow na caixa de comando: ele pode gerar e gastar por conta própria. No layout novo do Flow (liberado aos poucos desde dez/2026), o robô usa os comandos diretos `/image` e `/video`.
 - Nunca clica em "Fazer upgrade" nem "Adicionar créditos".
 - Nunca digita senha. Se o Flow pedir "Direitos de uso desta imagem" (1ª vez), a pessoa aceita na janela e roda de novo.
 - A tela do Flow é aberta sempre em português (`?hl=pt-BR`), qualquer que seja o idioma da conta, porque os botões são achados pelo nome em português. Isso não muda o idioma da fala nos vídeos (isso é o prompt).

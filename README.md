@@ -27,18 +27,19 @@ Install: `/plugin install google-flow --marketplace WanessaCelys/claude-google-f
 Uma ferramenta para gerar no Google Flow **gastando poucos tokens e com os gastos sob controle**. Quem decide os prompts, a duração, o estilo e o formato é você; o Claude usa o que você trouxer exatamente como está e só escreve ou sugere quando você pede.
 
 - **Imagens e vídeos no Flow** com um comando por geração, sem o Claude ficar clicando na tela passo a passo, uma a uma ou em lote.
-- **Opções de duração:** pediu um vídeo de 30 s? Mostra os jeitos de dividir (ex.: 3 vídeos de 10 s = 45 créditos; 3 de 8 s + 1 de 6 s = 46) para você escolher.
+- **Imagem de referência enviada uma vez só:** nas próximas gerações, o robô marca a imagem com `@` no projeto do Flow, em vez de enviar de novo.
+- **Opções de duração:** pediu um vídeo de 30 s? Mostra os jeitos de dividir (ex.: 3 vídeos de 10 s ou 5 de 6 s = 90 créditos; 2 de 15 s = 120) para você escolher.
 - **Storyboard visual:** em projetos com várias cenas, abre uma página com uma barra de tempo (segundos de cada cena, transições, duração final), os prompts, as imagens e o custo de cada uma, para você aprovar antes de gastar.
 - **Juntar os vídeos:** une as cenas num vídeo só, com corte seco ou transições clássicas (suave, esmaecer para o preto ou o branco, deslizar para a esquerda ou a direita, aproximar, afastar) em cada junção, aproveitando só o trecho bom de um clipe se precisar, e música de fundo opcional. Roda no seu computador, sem crédito.
 - **Gastos e créditos:** mostra o custo antes de cada geração, diz quanto sobrou depois e guarda um registro de tudo o que foi gerado (`gastos`), por tipo e por conta.
-- **Vídeos em 720p** (o tamanho original do Flow) e, se você quiser, **download em 1080p** (+5 créditos).
+- **Vídeos em 720p** (o tamanho original do Flow) e, se você quiser, **download em 1080p** (só nos planos pagos do Google AI).
 - **Receitas de prompt de imagem** (opcionais) para quando você pedir que o Claude escreva: foto natural de celular, institucional e produto.
 
 ## Requisitos
 
 - [Claude Code](https://claude.com/claude-code) instalado no computador (não funciona no claude.ai pelo navegador: a skill precisa abrir o Chrome local).
 - **Python 3.10+** e **Google Chrome**.
-- Uma conta Google com acesso ao Google Flow. Imagens não gastam crédito; vídeos precisam de um plano com créditos.
+- Uma conta Google com acesso ao Google Flow. Imagens não gastam crédito; a conta gratuita ganha 50 créditos por dia, que pagam um vídeo de 10 s ou dois de 8 s.
 
 ## Instalar
 
@@ -81,16 +82,16 @@ Exemplos de pedidos:
 - *"Baixa em 1080p o vídeo que acabamos de gerar."*
 - *"Junta as 3 cenas num vídeo só, com transição suave e esta música."*
 
-## Custos (créditos do Google Flow, conferidos em 16/11/2026)
+## Custos (créditos do Google Flow, conferidos em 17/12/2026)
 
 | O quê | Créditos |
 |---|---|
 | Imagem (Nano Banana) | 0 |
-| Vídeo 4 s / 6 s / 8 s / 10 s (Omni 1.1, 720p) | 7 / 10 / 12 / 15 |
-| Vídeo 11 a 15 s (Omni 1.2, 720p) | 36 a 60 |
-| Download em 1080p (opcional; o recomendado é 720p, sem custo extra) | +5 por vídeo, além dos créditos da geração |
+| Vídeo de 3 a 10 s (Omni 1.2, 720p) | 3 por segundo: 4 s = 12, 8 s = 24, 10 s = 30 |
+| Vídeo de 11 a 15 s (só planos pagos) | 6 por segundo extra: 12 s = 42, 15 s = 60 |
+| Download em 1080p (opcional, só planos pagos) | 0 até 10 s; +1 por segundo acima disso |
 
-O Google muda esses valores. A skill confere o preço que o próprio Flow mostra antes de cada geração e para, sem gastar, se for diferente do combinado. **O Omni 1.1 sai do Flow em 5/12/2026**; depois disso os vídeos usam o Omni 1.2, que custa o dobro.
+O Google muda esses valores. A skill confere o preço que o próprio Flow mostra antes de cada geração e para, sem gastar, se for diferente do combinado. Toda conta ganha 50 créditos por dia, que não acumulam; os planos pagos têm mais. O Omni 1.1, que custava metade, saiu do Flow em 5/12/2026.
 
 ## Segurança e privacidade
 
@@ -113,7 +114,7 @@ Para apagar também o login e as preferências salvas, apague a pasta `~/.config
 
 ## Problemas comuns
 
-- **"O Flow mudou a tela" / um botão não é encontrado:** peça ao Claude *"o Flow mudou, roda o mapear e corrige"*. Ele só ajusta os nomes dos botões e mostra a mudança antes de usar.
+- **"O Flow mudou a tela" / um botão não é encontrado:** primeiro atualize o plugin (veja acima), que pode já ter a correção. Se continuar, peça ao Claude *"o Flow mudou, roda o mapear e corrige"*. Ele só ajusta os nomes dos botões e mostra a mudança antes de usar.
 - **Gerou mas não baixou:** peça de novo. O robô só baixa o que já foi gerado, sem cobrar outra vez.
 - **Pede para aceitar "Direitos de uso desta imagem":** acontece só na primeira vez. Aceite na janela do Chrome e peça de novo.
 - **Não achou o Chrome:** instale o Google Chrome ou defina a variável `FLOW_CHROME` com o caminho dele.

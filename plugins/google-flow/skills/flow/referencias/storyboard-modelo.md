@@ -34,8 +34,8 @@ O storyboard é sempre gerado no modo projeto, mesmo que a pessoa não peça: é
 - As cenas viram `cena01.jpg`/`cena01.mp4`, `cena02…` na ordem. Referências são caminhos dentro da pasta do projeto (fotos reais em `ref/`, imagens de cenas anteriores pelo nome).
 - `transicao` é a passagem **para a próxima** cena: `corte`, `suave`, `esmaecer-preto`, `esmaecer-branco`, `deslizar-esquerda`, `deslizar-direita`, `aproximar` ou `afastar`. A última cena não precisa.
 - `saldo`: o resultado de `flow.py saldo` (com várias contas, a soma das contas que vão pagar).
-- `segundos`: a duração que a pessoa escolheu (para informação: 10 s é o mais barato por segundo). `imagens_extra`: imagens a mais para o vídeo (ex.: o segundo ambiente que o clipe atravessa).
-- `baixar: "1080p"` só se a pessoa pediu (+5 créditos); `max` só para duração fora da tabela.
+- `segundos`: a duração que a pessoa escolheu (de 3 a 15 s; acima de 10 s, só em plano pago). `imagens_extra`: imagens a mais para o vídeo (ex.: o segundo ambiente que o clipe atravessa).
+- `baixar: "1080p"` só se a pessoa pediu e tem plano pago (sem custo até 10 s; +1 crédito por segundo acima disso).
 - Cena só de imagem: deixe `prompt_video` vazio. Vídeo só com texto: deixe `prompt_imagem` vazio.
 
 ## Comandos
@@ -50,6 +50,6 @@ Além de abrir a página, mostre um resumo curto: a tabela (cena, duração, tra
 ## Quando o saldo não cobre tudo
 Diga quanto falta e dê as saídas, sem escolher pela pessoa:
 - gerar agora todas as imagens (de graça) e só os vídeos que o saldo paga, deixando o resto para quando os créditos renovarem;
-- encurtar cenas (4 s = 7 e 6 s = 10 créditos no Omni 1.1);
+- encurtar cenas (cada segundo a menos economiza 3 créditos);
 - se a pessoa usa mais de uma conta, mostrar de qual conta sai cada vídeo.
 Nunca sugira comprar créditos nem clique em "Adicionar créditos".

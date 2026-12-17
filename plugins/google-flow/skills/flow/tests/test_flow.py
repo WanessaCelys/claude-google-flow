@@ -20,31 +20,60 @@ def sem_navegador(monkeypatch, tmp_path):
     monkeypatch.setattr(F, "CONFIG", tmp_path / "flow-config")
 
 
-def test_custo_por_duracao_e_modelo(monkeypatch):
-    monkeypatch.delenv("FLOW_OMNI", raising=False)
-    assert (F.custo_video(8), F.custo_video(10)) == (12, 15)  # Omni 1.1
-    assert (F.custo_video(12), F.custo_video(15)) == (42, 60)  # Omni 1.2
-    assert F.custo_video(8, "1.2") == 24
+def test_custo_do_omni_1_2_por_segundo():
+    """Lido no menu do Flow em 17/12/2026: 3 créditos por segundo até 10 s e 6 por segundo extra até 15 s."""
+    lido = {3: 9, 4: 12, 5: 15, 6: 18, 7: 21, 8: 24, 9: 27, 10: 30, 11: 36, 12: 42, 13: 48, 14: 54, 15: 60}
+    assert {s: F.custo_video(s) for s in lido} == lido
 
 
-def test_duracao_fora_da_tabela_nao_chuta():
-    with pytest.raises(SystemExit) as e:
-        F.custo_video(14)
-    assert "14" in str(e.value)
+def test_duracao_que_o_omni_nao_faz_para_sem_gastar():
+    for segundos in (2, 16):
+        with pytest.raises(SystemExit) as e:
+            F.custo_video(segundos)
+        assert str(segundos) in str(e.value) and "3 a 15 s" in str(e.value)
 
 
-def test_modelo_pela_duracao_e_pela_variavel(monkeypatch):
-    monkeypatch.delenv("FLOW_OMNI", raising=False)
-    assert F.modelo_omni(10) == "1.1" and F.modelo_omni(11) == "1.2"
-    monkeypatch.setenv("FLOW_OMNI", "1.2")
-    assert F.modelo_omni(8) == "1.2"
+def test_omni_1_1_nao_existe_mais(monkeypatch):
+    monkeypatch.setenv("FLOW_OMNI", "1.1")  # variável antiga: ignorada
+    F.opcoes_video(8)
+    assert F.SELETORES["omni"] == "Omni 1.2 Flash" and F.custo_video(8) == 24
 
 
-def test_opcoes_de_video_levam_formato_e_barra_no_1_2(monkeypatch):
-    monkeypatch.delenv("FLOW_OMNI", raising=False)
-    assert F.opcoes_video(10, formato="16:9")[-2] == "duracao"
+def test_opcoes_de_video_levam_formato_e_barra():
+    for segundos in (4, 10, 15):
+        assert F.opcoes_video(segundos, formato="16:9")[-2] == "duracao_barra"
     assert F.SELETORES["formato"] == "16:9"
-    assert F.opcoes_video(15)[-2] == "duracao_barra"
+
+
+# ---------- tela do Flow de dezembro/2026 ----------
+
+def test_formato_que_o_flow_nao_oferece_para_antes_de_abrir_o_chrome():
+    F.conferir_formato("image", "21:9")
+    F.conferir_formato("video", "9:16")
+    with pytest.raises(SystemExit) as e:
+        F.gerar_video("p", [], "nao_existe.mp4", 8, confirmo=True, formato="1:1")
+    assert "16:9" in str(e.value) and "9:16" in str(e.value)
+    with pytest.raises(SystemExit):
+        F.gerar_imagem("p", "nao_existe.jpg", formato="7:3")
+
+
+def test_passo_da_barra_respeita_o_limite_da_conta():
+    assert F.passo_da_barra(3, 7) == 0 and F.passo_da_barra(10, 7) == 7 and F.passo_da_barra(15, 12) == 12
+    with pytest.raises(SystemExit) as e:  # conta gratuita: a barra vai só até 10 s
+        F.passo_da_barra(12, 7)
+    assert "até 10 s" in str(e.value) and "Nada foi gerado" in str(e.value)
+
+
+def test_modo_direto_dispensa_as_abas():
+    opcoes = F.opcoes_video(8)
+    assert F.opcoes_do_menu(opcoes, direto=False) == opcoes
+    assert F.opcoes_do_menu(opcoes, direto=True) == ["formato", "omni", "resolucao", "duracao_barra", "x1"]
+
+
+def test_link_da_imagem_em_tamanho_original():
+    assert F.link_original("https://flow.google.com/asb/ABC=s512-rw") == "https://flow.google.com/asb/ABC=s0"
+    assert F.link_original("https://flow.google.com/asb/ABC=s1600-rw") == "https://flow.google.com/asb/ABC=s0"
+    assert F.link_original("https://flow.google.com/asb/ABC") == "https://flow.google.com/asb/ABC=s0"
 
 
 def test_trava_de_gasto():
@@ -61,8 +90,7 @@ def test_video_sem_confirmacao_nao_gasta():
     assert "--confirmo" in str(e.value)
 
 
-def test_plano_do_lote_pula_o_que_existe_e_soma_so_videos(tmp_path, monkeypatch):
-    monkeypatch.delenv("FLOW_OMNI", raising=False)
+def test_plano_do_lote_pula_o_que_existe_e_soma_so_videos(tmp_path):
     (tmp_path / "pronta.jpg").write_bytes(b"x")
     itens = [
         {"tipo": "imagem", "prompt": "a", "saida": "pronta.jpg"},
@@ -72,7 +100,7 @@ def test_plano_do_lote_pula_o_que_existe_e_soma_so_videos(tmp_path, monkeypatch)
     ]
     faltam, custo = F.plano_do_lote(itens, tmp_path)
     assert [i["saida"] for i in faltam] == ["nova.jpg", "c.mp4", "d.mp4"]
-    assert custo == 12 + 60
+    assert custo == 24 + 60
 
 
 def test_lote_de_video_exige_confirmacao(tmp_path):
@@ -119,36 +147,23 @@ def test_argumentos_do_video():
 
 # ---------- versão compartilhável: durações novas, vídeo só com texto, preferências ----------
 
-def test_duracoes_curtas_do_omni_1_1(monkeypatch):
-    monkeypatch.delenv("FLOW_OMNI", raising=False)
-    assert (F.custo_video(4), F.custo_video(6)) == (7, 10)
-
-
-def test_custo_conhecido_so_da_tabela(monkeypatch):
-    monkeypatch.delenv("FLOW_OMNI", raising=False)
-    assert F.custo_conhecido(10) == 15
-    assert F.custo_conhecido(14) is None  # duração fora da tabela: o Flow diz o preço e vale o --max
-
-
-def test_video_sempre_em_720p(monkeypatch):
-    monkeypatch.delenv("FLOW_OMNI", raising=False)
+def test_video_sempre_em_720p():
     F.opcoes_video(8)
     assert F.SELETORES["resolucao"] == "720p"
     assert not hasattr(F, "RESOLUCOES")
 
 
-def test_custo_desconhecido_exige_teto():
+def test_video_com_duracao_invalida_para_antes_do_chrome():
     with pytest.raises(SystemExit) as e:
-        F.gerar_video("p", [], "s.mp4", 14, confirmo=True, maximo=None)
-    assert "--max" in str(e.value)
+        F.gerar_video("p", [], "s.mp4", 20, confirmo=True, maximo=500)
+    assert "3 a 15 s" in str(e.value)
 
 
-def test_conferir_custo_pelo_teto():
-    assert F.conferir_custo_menu(7, None, teto=8) == 7
-    with pytest.raises(SystemExit):
-        F.conferir_custo_menu(9, None, teto=8)
-    with pytest.raises(SystemExit):
-        F.conferir_custo_menu(None, None, teto=8)
+def test_preco_do_menu_diferente_para():
+    assert F.conferir_custo_menu(24, 24) == 24
+    for mostrado in (30, None):
+        with pytest.raises(SystemExit):
+            F.conferir_custo_menu(mostrado, 24)
 
 
 def test_video_so_com_texto_nos_argumentos():
@@ -190,7 +205,6 @@ def test_preferencia_de_download_1080p(monkeypatch, tmp_path):
     monkeypatch.setattr(F, "CONFIG", tmp_path)
     F.salvar_preferencias({"download": "1080p"})
     assert F.ler_preferencias()["download"] == "1080p"
-    assert F.CUSTO_1080P == 5
     with pytest.raises(SystemExit):
         F.salvar_preferencias({"download": "4K"})
 
@@ -198,17 +212,22 @@ def test_preferencia_de_download_1080p(monkeypatch, tmp_path):
 # ---------- download em 1080p (versão ampliada do Flow) ----------
 
 def test_le_o_preco_do_1080p_no_menu():
+    assert F.ler_custo_1080p("1080p Aprimorada") == 0  # sem preço no menu = sem custo (17/12/2026)
     assert F.ler_custo_1080p("1080p Resolução ampliada · 5 créditos") == 5
-    assert F.ler_custo_1080p("1080p Resolução ampliada · 8 créditos") == 8
-    assert F.ler_custo_1080p("1080p") is None
+    assert F.ler_custo_1080p("1080p Aprimorada · 1 crédito") == 1
+    assert F.ler_custo_1080p("1080p Aprimorada · créditos") is None  # fala em crédito e não deu para ler: não chuta
 
 
-def test_preco_do_1080p_diferente_para():
-    assert F.conferir_custo_1080p(5) == 5
-    with pytest.raises(SystemExit):
-        F.conferir_custo_1080p(8)
-    with pytest.raises(SystemExit):
-        F.conferir_custo_1080p(None)
+def test_custo_do_1080p_pela_duracao():
+    """Ajuda do Google, 17/12/2026: 0 de 1 a 10 s e 1 crédito por segundo acima de 10 s."""
+    assert [F.custo_1080p(s) for s in (4, 10, 11, 15)] == [0, 0, 1, 5]
+
+
+def test_preco_do_1080p_acima_do_combinado_para():
+    assert F.conferir_custo_1080p(0, 0) == 0 and F.conferir_custo_1080p(3, 5) == 3
+    for mostrado, teto in ((5, 0), (None, 5)):
+        with pytest.raises(SystemExit):
+            F.conferir_custo_1080p(mostrado, teto)
 
 
 def test_acha_o_1080p_baixado_na_pasta(tmp_path):
@@ -230,12 +249,11 @@ def test_nome_da_saida_1080p():
     assert F.saida_1080p("pasta/cena01.mp4") == Path("pasta/cena01_1080p.mp4")
 
 
-def test_lote_soma_o_1080p(tmp_path, monkeypatch):
-    monkeypatch.delenv("FLOW_OMNI", raising=False)
-    itens = [{"tipo": "video", "prompt": "c", "saida": "c.mp4", "imagem": "i.jpg", "segundos": 8, "baixar": "1080p"},
+def test_lote_soma_o_1080p(tmp_path):
+    itens = [{"tipo": "video", "prompt": "c", "saida": "c.mp4", "imagem": "i.jpg", "segundos": 12, "baixar": "1080p"},
              {"tipo": "video", "prompt": "d", "saida": "d.mp4", "imagem": "i.jpg", "segundos": 8}]
     faltam, custo = F.plano_do_lote(itens, tmp_path)
-    assert custo == 12 + 5 + 12
+    assert custo == 42 + 2 + 24
 
 
 def test_argumentos_do_1080p():
@@ -249,18 +267,6 @@ def test_ampliar_sem_confirmacao_nao_gasta():
     with pytest.raises(SystemExit) as e:
         F.ampliar("https://flow.google.com/project/p/edit/m", "s.mp4", confirmo=False)
     assert "--confirmo" in str(e.value)
-
-
-# ---------- imagem em tamanho original (desde 17/11/2026 a grade só entrega miniatura WebP) ----------
-
-def test_escolhe_a_imagem_principal_pela_area_na_tela():
-    imagens = [
-        {"src": "faixa1", "w": 896, "h": 1200, "area": 60 * 80},      # miniatura da faixa: arquivo grande, tela pequena
-        {"src": "principal", "w": 768, "h": 1376, "area": 500 * 900},  # a imagem aberta
-        {"src": "icone", "w": 64, "h": 64, "area": 900 * 900},         # pequena demais para ser a imagem
-    ]
-    assert F.escolher_imagem_principal(imagens) == "principal"
-    assert F.escolher_imagem_principal([]) is None
 
 
 # ---------- correções da auditoria de segurança (17/11/2026) ----------
@@ -282,22 +288,18 @@ def test_lote_recusa_caminho_fora_da_pasta(tmp_path):
         assert "fora da pasta" in str(e.value)
 
 
-def test_max_inclui_os_5_do_1080p(monkeypatch):
-    monkeypatch.delenv("FLOW_OMNI", raising=False)
-    with pytest.raises(SystemExit) as e:  # 12 + 5 = 17 > 12
-        F.gerar_video("p", [], "nao_existe.mp4", 8, confirmo=True, maximo=12, baixar="1080p")
-    assert "17" in str(e.value) and "limite" in str(e.value)
-    with pytest.raises(SystemExit):  # duração desconhecida: o teto precisa sobrar depois dos 5 do 1080p
-        F.gerar_video("p", [], "nao_existe.mp4", 14, confirmo=True, maximo=5, baixar="1080p")
+def test_max_inclui_o_1080p():
+    with pytest.raises(SystemExit) as e:  # 60 + 5 = 65 > 60
+        F.gerar_video("p", [], "nao_existe.mp4", 15, confirmo=True, maximo=60, baixar="1080p")
+    assert "65" in str(e.value) and "limite" in str(e.value)
 
 
-def test_marcador_de_gerado_nao_cobra_de_novo(tmp_path, monkeypatch):
-    monkeypatch.delenv("FLOW_OMNI", raising=False)
+def test_marcador_de_gerado_nao_cobra_de_novo(tmp_path):
     F.marcador(tmp_path / "v.mp4").write_text('{"nome": "Clipe X", "conta": 1}', encoding="utf-8")
     itens = [{"tipo": "video", "prompt": "p", "saida": "v.mp4", "imagem": "i.jpg", "segundos": 8},
              {"tipo": "video", "prompt": "p", "saida": "w.mp4", "imagem": "i.jpg", "segundos": 8}]
     faltam, custo = F.plano_do_lote(itens, tmp_path)
-    assert [i["saida"] for i in faltam] == ["v.mp4", "w.mp4"] and custo == 12  # v.mp4 só falta baixar
+    assert [i["saida"] for i in faltam] == ["v.mp4", "w.mp4"] and custo == 24  # v.mp4 só falta baixar
 
 
 def test_nao_sobrescreve_saida(tmp_path):
@@ -403,13 +405,19 @@ PROJETO = {
 
 def test_storyboard_calcula_custos_e_avisa_saldo():
     resumo = F.resumo_do_projeto(PROJETO)
-    assert [c["creditos"] for c in resumo["cenas"]] == [7, 17]  # 7 | 12 + 5 do 1080p
-    assert resumo["total"] == 24 and resumo["falta"] == 4 and resumo["duracao"] == 12
+    assert [c["creditos"] for c in resumo["cenas"]] == [12, 24]  # o 1080p de 8 s não tem custo
+    assert resumo["total"] == 36 and resumo["falta"] == 16 and resumo["duracao"] == 12
+
+
+def test_storyboard_diz_a_cena_com_duracao_invalida():
+    with pytest.raises(SystemExit) as e:
+        F.resumo_do_projeto({"cenas": [{"segundos": 8, "prompt_video": "a"}, {"segundos": 20, "prompt_video": "b"}]})
+    assert "Cena 2" in str(e.value)
 
 
 def test_storyboard_html_tem_tabela_prompts_e_pergunta(tmp_path):
     html = F.html_storyboard(PROJETO, tmp_path)
-    assert "Teste" in html and "img1" in html and "vid2" in html and "Faltam 4" in html
+    assert "Teste" in html and "img1" in html and "vid2" in html and "Faltam 16" in html
     assert "imagem ainda não gerada" in html  # cena sem imagem ainda
     (tmp_path / "cena01.jpg").write_bytes(b"x")
     assert 'src="cena01.jpg"' in F.html_storyboard(PROJETO, tmp_path)
@@ -510,26 +518,27 @@ def test_resumo_vazio_e_por_periodo():
 
 # ---------- opções de duração e custo (antes do storyboard) ----------
 
-def test_opcoes_para_30_segundos(monkeypatch):
-    monkeypatch.delenv("FLOW_OMNI", raising=False)
+def test_opcoes_para_30_segundos():
     ops = F.opcoes_de_duracao(30)
-    assert ops[0] == {"clipes": [10, 10, 10], "total": 30, "creditos": 45}
-    assert {"clipes": [8, 8, 8, 6], "total": 30, "creditos": 46} in ops
-    assert {"clipes": [6, 6, 6, 6, 6], "total": 30, "creditos": 50} in ops
-    assert all(o["total"] == 30 for o in ops)  # quando dá exato, só mostra o exato
+    assert ops[0] == {"clipes": [10, 10, 10], "creditos": 90}
+    assert {"clipes": [8, 8, 7, 7], "creditos": 90} in ops
+    assert ops[-1] == {"clipes": [15, 15], "creditos": 120}  # clipes acima de 10 s: por último, só plano pago
 
 
-def test_opcoes_quando_nao_da_exato(monkeypatch):
-    monkeypatch.delenv("FLOW_OMNI", raising=False)
-    ops = F.opcoes_de_duracao(25)  # 25 s não fecha com 4/6/8/10: mostra os mais próximos
-    assert ops and all(abs(o["total"] - 25) <= 2 for o in ops)
-    assert {o["total"] for o in ops} <= {24, 26}
+def test_opcoes_fecham_a_duracao_exata():
+    for total in (3, 11, 25, 47, 90):
+        ops = F.opcoes_de_duracao(total)
+        assert ops and all(sum(o["clipes"]) == total for o in ops)
+        assert all(3 <= s <= 15 for o in ops for s in o["clipes"])
+    assert F.opcoes_de_duracao(2) == []
 
 
-def test_texto_das_opcoes_mostra_creditos_e_1080p(monkeypatch):
-    monkeypatch.delenv("FLOW_OMNI", raising=False)
+def test_texto_das_opcoes_mostra_creditos_plano_e_1080p():
     texto = F.texto_opcoes(30, com_1080p=True)
-    assert "3 vídeos de 10 s" in texto and "45 créditos" in texto and "+15 no 1080p" in texto
+    assert "3 vídeos de 10 s" in texto and "90 créditos" in texto
+    pago = next(l for l in texto.splitlines() if "2 vídeos de 15 s" in l)
+    assert "plano pago" in pago and "+10 no 1080p" in pago
+    assert "3 s" in F.texto_opcoes(2)
 
 
 def test_storyboard_tem_regua_de_tempo(tmp_path):
@@ -698,3 +707,100 @@ def test_regua_so_em_tons_de_laranja_e_tarja_com_assinatura(tmp_path):
         assert r > g > b, cor  # laranja: vermelho > verde > azul
     pagina = F.html_storyboard(_proj_com_personagem(), tmp_path)
     assert "<header class=tarja>" in pagina and "position:fixed;top:0" in pagina
+
+
+# ---------- imagem já enviada: marcar com @ em vez de subir de novo ----------
+
+def test_nome_no_flow_vem_do_conteudo(tmp_path):
+    """Mesmo conteúdo = mesmo nome (dá para achar com @); conteúdo novo = nome novo (nunca usa a imagem antiga)."""
+    a, b = tmp_path / "cena 01 praça.JPG", tmp_path / "outra.jpg"
+    a.write_bytes(b"foto 1")
+    b.write_bytes(b"foto 2")
+    antes = F.nome_no_flow(a)
+    assert antes == F.nome_no_flow(a) and antes != F.nome_no_flow(b)
+    assert F.re.fullmatch(r"cena-01-praca_[0-9a-f]{10}\.jpg", antes)
+    a.write_bytes(b"foto 1 retocada")
+    assert F.nome_no_flow(a) != antes
+
+
+def test_nome_no_flow_sem_letra_que_o_flow_aceite(tmp_path):
+    a = tmp_path / "写真.png"
+    a.write_bytes(b"x")
+    assert F.re.fullmatch(r"imagem_[0-9a-f]{10}\.png", F.nome_no_flow(a))
+
+
+def test_imagem_enviada_com_nome_fixo_nao_vira_midia_gerada(tmp_path):
+    a = tmp_path / "rosto.jpg"
+    a.write_bytes(b"x")
+    assert F.escolher_nova(F.Counter(), [{"nome": F.nome_no_flow(a), "src": "s"}]) is None
+
+
+def test_pedido_com_mencoes_na_ordem():
+    caixa = {"mencoes": ["a_1.jpg", "b_2.jpg"], "texto": "  Same woman as in\nthe first attached photo."}
+    F.conferir_pedido(caixa, ["a_1.jpg", "b_2.jpg"], "Same woman as in the first attached photo.")
+
+
+@pytest.mark.parametrize("mencoes", [["b_2.jpg", "a_1.jpg"], ["a_1.jpg"], []])
+def test_pedido_com_imagem_faltando_ou_trocada_para(mencoes):
+    with pytest.raises(SystemExit) as e:
+        F.conferir_pedido({"mencoes": mencoes, "texto": "oi"}, ["a_1.jpg", "b_2.jpg"], "oi")
+    assert "Nada foi gerado" in str(e.value)
+
+
+def test_pedido_sem_o_texto_para():
+    with pytest.raises(SystemExit) as e:
+        F.conferir_pedido({"mencoes": [], "texto": "@"}, [], "A quiet beach at dawn")
+    assert "Nada foi gerado" in str(e.value)
+
+
+class _Pagina:
+    """Projeto do Flow de mentira: guarda o que já foi enviado."""
+    def __init__(self):
+        self.no_projeto, self.envios = set(), []
+
+
+def _flow_de_mentira(monkeypatch):
+    monkeypatch.setattr(F, "_apagar_comando", lambda pg: None)
+    monkeypatch.setattr(F, "_limpar_caixa", lambda pg: None)
+    monkeypatch.setattr(F, "_marcar", lambda pg, nome, espera=0: nome in pg.no_projeto)
+
+    def enviar(pg, arquivo, nome):
+        pg.envios.append(nome)
+        pg.no_projeto.add(nome)
+    monkeypatch.setattr(F, "_enviar_arquivo", enviar)
+
+
+def test_so_sobe_a_imagem_uma_vez(monkeypatch, tmp_path):
+    _flow_de_mentira(monkeypatch)
+    rosto, sala = tmp_path / "rosto.jpg", tmp_path / "sala.jpg"
+    rosto.write_bytes(b"rosto")
+    sala.write_bytes(b"sala")
+    pg = _Pagina()
+    primeira = F._anexar(pg, [rosto])
+    segunda = F._anexar(pg, [rosto, sala, rosto])
+    assert primeira == [F.nome_no_flow(rosto)]
+    assert segunda == [F.nome_no_flow(rosto), F.nome_no_flow(sala)]  # na ordem, sem repetir
+    assert pg.envios == [F.nome_no_flow(rosto), F.nome_no_flow(sala)]  # o rosto subiu uma vez só
+
+
+def test_imagem_que_subiu_e_nao_aparece_no_arroba_para(monkeypatch, tmp_path):
+    _flow_de_mentira(monkeypatch)
+    monkeypatch.setattr(F, "_marcar", lambda pg, nome, espera=0: False)
+    a = tmp_path / "a.jpg"
+    a.write_bytes(b"a")
+    with pytest.raises(SystemExit) as e:
+        F._anexar(_Pagina(), [a])
+    assert "Nada foi gerado" in str(e.value)
+
+
+def test_mesma_foto_com_outro_nome_de_arquivo_vale():
+    """Visto em 17/12/2026: rosto_1.jpg já tinha sido enviada como exemplo-cena1.jpg."""
+    F.conferir_pedido({"mencoes": ["exemplo-cena1_159a7104f7.jpg"], "texto": " oi"}, ["rosto-1_159a7104f7.jpg"], "oi")
+
+
+def test_copia_da_mesma_foto_entra_uma_vez(monkeypatch, tmp_path):
+    _flow_de_mentira(monkeypatch)
+    a, copia = tmp_path / "a.jpg", tmp_path / "copia.jpg"
+    a.write_bytes(b"igual")
+    copia.write_bytes(b"igual")
+    assert F._anexar(_Pagina(), [a, copia]) == [F.nome_no_flow(a)]

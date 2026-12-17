@@ -13,7 +13,7 @@ O prompt é da pessoa. Estas notas são só sobre o funcionamento da ferramenta,
 - **Fala:** cerca de 4,6 palavras por segundo (8 s ≈ 32 palavras, 10 s ≈ 46). Fala longa demais sai cortada ou acelerada; avise se o prompt passar disso.
 - **Sem legenda nem texto na tela:** se a pessoa não quer texto, o prompt precisa dizer ("No captions, no subtitles, no text overlays"). Sem isso, às vezes aparece texto.
 - **Marca e logo:** o Omni completa objetos genéricos com a marca mais famosa daquele tipo (um freezer genérico pode virar o freezer de uma marca de sorvete famosa). Quando a marca da pessoa aparece num objeto, o que funciona é anexar o logo como imagem, escrever o texto exato da marca e pedir "no other brand logos". Se o prompt dela não tiver isso e a marca importar, avise antes de gastar.
-- **Duração:** quem escolhe é a pessoa. Créditos no Omni 1.1: 4 s = 7, 6 s = 10, 8 s = 12, 10 s = 15 (10 s é o mais barato por segundo). Duração fora da tabela: o robô lê o preço no Flow e exige `--max`.
+- **Duração:** quem escolhe é a pessoa, de 3 a 15 s por clipe (acima de 10 s, só em plano pago). Créditos no Omni 1.2: 3 por segundo até 10 s (4 s = 12, 8 s = 24, 10 s = 30) e 6 por segundo extra (15 s = 60).
 
 ## Antes de juntar
 - Confira cada vídeo com 1 quadro por segundo (`ffmpeg -i clipe.mp4 -vf "fps=1,scale=150:-1,tile=10x1" -frames:v 1 folha.jpg`): marca trocada, lugar inventado, objeto que some, mãos.

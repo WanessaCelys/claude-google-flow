@@ -19,12 +19,13 @@ clicar na tela passo a passo (um comando por geração, bem menos tokens). Serve
   python flow.py lote itens.json [--confirmo] [--max N]   # várias gerações; pula as que já existem
 
 Imagem: Nano Banana (sem gasto de crédito). Vídeo: gasta crédito, então exige --confirmo.
-Omni: até 10 s usa o Omni 1.1 Flash (8 s = 12 créditos, 10 s = 15). De 11 a 15 s usa o Omni 1.2 Flash (duração em barra;
-15 s = 60). FLOW_OMNI=1.2 força o 1.2 em tudo (o 1.1 sai do Flow em 5/12/2026).
-Vídeo é gerado sempre em 720p (o tamanho original do Flow). 1080p é opcional, no download (--baixar 1080p, +5 créditos).
+Omni 1.2 Flash, de 3 a 15 s: 3 créditos por segundo até 10 s (8 s = 24, 10 s = 30) e 6 por segundo extra de 11 a 15 s
+(15 s = 60; só planos pagos). O Omni 1.1 saiu do Flow em 5/12/2026.
+Vídeo é gerado sempre em 720p (o tamanho original do Flow). 1080p é opcional, no download (--baixar 1080p; sem custo até 10 s, só planos pagos).
 Duração fora da tabela de custos: o script lê o preço que o próprio Flow mostra e só gera se couber no --max.
-A pessoa faz o login; o Claude nunca digita senha. Variáveis: FLOW_HOME (pasta de perfis), FLOW_CHROME, FLOW_CONTAS, FLOW_OMNI.
+A pessoa faz o login; o Claude nunca digita senha. Variáveis: FLOW_HOME (pasta de perfis), FLOW_CHROME, FLOW_CONTAS.
 """
+import hashlib
 import json
 import os
 import re
@@ -34,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.request
 from pathlib import Path
 
@@ -98,25 +100,25 @@ def contas_com_login():
     import os
     liberadas = [int(x) for x in os.environ.get("FLOW_CONTAS", "").split(",") if x.strip()]
     return [n for n in (liberadas or CONTAS) if conta(n)["perfil"].exists()]
-# Créditos por clipe (x1, 720p), lidos no menu do Flow em 10 e 16/11/2026. Fora da tabela (outra duração):
-# o script não chuta; lê o preço que o Flow mostra e exige um teto (--max) aprovado pela pessoa.
-CUSTO_OMNI = {
-    "1.1": {4: 7, 6: 10, 8: 12, 10: 15},
-    "1.2": {3: 9, 6: 18, 8: 24, 9: 27, 10: 30, 11: 36, 12: 42, 13: 48, 15: 60},
+# Omni 1.2 (x1, 720p), conferido no menu do Flow e na ajuda do Google em 17/12/2026. O Omni 1.1 saiu em 5/12/2026.
+DURACAO_MIN, DURACAO_GRATIS, DURACAO_MAX = 3, 10, 15   # clipe: até 10 s em qualquer conta, até 15 s nos planos pagos
+FORMATOS = {  # o que o Flow oferece desde dez/2026
+    "image": ("8:1", "4:1", "21:9", "16:9", "3:2", "4:3", "5:4", "1:1", "4:5", "3:4", "2:3", "9:16", "1:4", "1:8"),
+    "video": ("16:9", "9:16"),
 }
-MODELOS_OMNI = {"1.1": "Omni 1.1 Flash", "1.2": "Omni 1.2 Flash"}
 ESPERA_GERACAO_MS = 8 * 60 * 1000
 
-# Nomes acessíveis dos controles (testados no Chrome em 08/10). Se o Google mudar a tela,
+# Nomes acessíveis dos controles (conferidos no Chrome em 17/12/2026). Se o Google mudar a tela,
 # rode `mapear` e corrija só aqui.
 SELETORES = {
     "novo_projeto": "Novo projeto",
+    "aba_projetos": "Projetos",
     "config": "Gatilho de configurações",
     "gerar": "Iniciar geração",
     "inicio": "Início",
     "adicionar": "Menu para adicionar arquivos",
     "enviar_midia": "Fazer upload de mídia",   # era "Enviar mídia" até nov/2026
-    "incluir": "Incluir no comando",
+    "pesquisar": "Pesquisar recursos",  # busca que abre ao digitar @
     "apagar": "Apagar comando",
     "elementos_add": "Adicionar elementos à caixa de comando",
     "baixar": "Baixar mídia",
@@ -127,12 +129,16 @@ SELETORES = {
     "aba_imagem": "Imagem",
     "frames": "Frames",
     "elementos": "Elementos",
-    "omni": "Omni 1.1 Flash",
+    "omni": "Omni 1.2 Flash",
     "nano": "Nano Banana 2.1",
     "formato": "9:16",
     "resolucao": "720p",
     "x1": "x1",
+    "todas_midias": "Todas as mídias",
+    "remover_comando": "Remover comando",
 }
+AGENTE = re.compile(r"^Agente( do Flow)?$")  # era "Agente" até nov/2026
+COMANDOS_DIRETOS = {"image": "/image", "video": "/video"}  # layout novo: gera direto, sem o agente
 PROIBIDOS = ("Fazer upgrade", "Adicionar créditos")  # nunca clicar
 
 
@@ -143,25 +149,26 @@ def ler_saldo(texto):
     return int(m.group(1).replace(".", "")) if m else None
 
 
-def modelo_omni(segundos):
-    """Até 10 s: Omni 1.1 (mais barato), como sempre. Acima de 10 s só o 1.2 tem. FLOW_OMNI=1.2 força o 1.2 em tudo."""
-    import os
-    if segundos > 10:
-        return "1.2"
-    return os.environ.get("FLOW_OMNI", "1.1")
+def custo_video(segundos):
+    """3 créditos por segundo até 10 s; de 11 a 15 s, 6 por segundo extra."""
+    if not DURACAO_MIN <= segundos <= DURACAO_MAX:
+        sys.exit(f"O Omni faz clipes de {DURACAO_MIN} a {DURACAO_MAX} s e o pedido foi de {segundos} s. Nada foi gasto.")
+    return 3 * min(segundos, DURACAO_GRATIS) + 6 * max(0, segundos - DURACAO_GRATIS)
 
 
-def custo_video(segundos, modelo=None):
-    modelo = modelo or modelo_omni(segundos)
-    tabela = CUSTO_OMNI[modelo]
-    if segundos not in tabela:
-        sys.exit(f"Não sei o custo de {segundos} s no Omni {modelo} (conhecidos: {sorted(tabela)}). Nada foi gasto.")
-    return tabela[segundos]
+def conferir_formato(tipo, formato):
+    if formato not in FORMATOS[tipo]:
+        nome = "vídeo" if tipo == "video" else "imagem"
+        sys.exit(f"O Flow não faz {nome} em {formato}. Formatos: {', '.join(FORMATOS[tipo])}. Nada foi gerado.")
 
 
-def custo_conhecido(segundos, modelo=None):
-    """Custo da tabela (720p) ou None quando o script não sabe: aí vale o preço do Flow, limitado pelo --max."""
-    return CUSTO_OMNI[modelo or modelo_omni(segundos)].get(segundos)
+def passo_da_barra(segundos, passo_maximo):
+    """A barra de duração começa em 3 s e cada passo soma 1 s. O fim dela depende do plano da conta."""
+    limite = DURACAO_MIN + passo_maximo
+    if segundos > limite:
+        sys.exit(f"Esta conta faz clipes de até {limite} s e o pedido foi de {segundos} s (de 11 a 15 s, só nos planos "
+                 "pagos do Google AI). Nada foi gerado: use menos segundos ou outra conta.")
+    return segundos - DURACAO_MIN
 
 
 def ler_custo_menu(texto):
@@ -169,12 +176,8 @@ def ler_custo_menu(texto):
     return int(m.group(1)) if m else None
 
 
-def conferir_custo_menu(mostrado, esperado, teto=None):
-    """Com custo conhecido, o Flow tem que mostrar exatamente ele. Sem custo conhecido, tem que caber no teto."""
-    if esperado is None:
-        if mostrado is None or teto is None or mostrado > teto:
-            sys.exit(f"O Flow mostra {mostrado} créditos e o teto combinado é {teto}. Nada foi gerado.")
-        return mostrado
+def conferir_custo_menu(mostrado, esperado):
+    """O Flow tem que mostrar exatamente o custo combinado com a pessoa."""
     if mostrado != esperado:
         sys.exit(f"O Flow mostra {mostrado} créditos, o combinado era {esperado}. Nada foi gerado: confira x1 e a duração.")
     return mostrado
@@ -185,12 +188,12 @@ def opcoes_video(segundos, modo="elementos", formato="9:16"):
     Resolução sempre 720p (tamanho original); 1080p é pedido no download."""
     SELETORES["formato"] = formato
     SELETORES["resolucao"] = "720p"
-    modelo = modelo_omni(segundos)
-    SELETORES["omni"] = MODELOS_OMNI[modelo]
-    if modelo == "1.2":  # no 1.2 a duração é uma barra (3 a 15 s), não botões
-        return ["aba_video", modo, "formato", "omni", "resolucao", "duracao_barra", "x1"]
-    SELETORES["duracao"] = f"{segundos}s"
-    return ["aba_video", modo, "formato", "omni", "resolucao", "duracao", "x1"]
+    return ["aba_video", modo, "formato", "omni", "resolucao", "duracao_barra", "x1"]
+
+
+def opcoes_do_menu(opcoes, direto):
+    """No modo direto do layout novo o tipo já foi escolhido no comando (/image, /video): o menu não tem as abas."""
+    return [o for o in opcoes if not (direto and o in ("aba_video", "aba_imagem", "elementos", "frames"))]
 
 
 def escolher_conta(saldos, custo):
@@ -303,9 +306,32 @@ def _clicar(pg, chave, exato=False):
     pg.get_by_text(nome, exact=exato).first.click()
 
 
+def _fechar_novidades(pg):
+    """Pop-up "O que há de novo" (visto em 24/11/2026): o conteúdo vem num iframe paginado com uma seta;
+    o botão "Começar" só libera na última página. Esc e clique no fundo não fecham."""
+    dlg = pg.locator("#changelog-dialog")
+    if not dlg.count():
+        return
+    comecar = dlg.locator("button", has_text="Come")
+    for _ in range(15):
+        if comecar.is_enabled():
+            comecar.click()
+            pg.wait_for_timeout(800)
+            return
+        # a seta "Next" é um <label role=button> dentro do iframe (só a da página visível está clicável)
+        setas = pg.frame_locator("#changelog-dialog iframe").locator("[aria-label=Next]")
+        for i in range(setas.count()):
+            if setas.nth(i).is_visible():
+                setas.nth(i).click()
+                break
+        pg.wait_for_timeout(700)
+    print("Aviso: não consegui fechar o pop-up de novidades do Flow; feche à mão e rode de novo.")
+
+
 def _fechar_paineis(pg):
     """Fecha painéis do Flow (conta, menus, configuração). Esc primeiro; se não fechar, clica no fundo
     ou, no menu de configuração (que não tem fundo), no próprio gatilho."""
+    _fechar_novidades(pg)
     for _ in range(4):
         paineis = pg.locator(".cdk-overlay-pane")
         if not any(paineis.nth(i).inner_text().strip() for i in range(paineis.count())):
@@ -320,12 +346,16 @@ def _fechar_paineis(pg):
         pg.wait_for_timeout(500)
 
 
+def _agente_ligado(pg):
+    agente = pg.get_by_role("button", name=AGENTE)
+    return bool(agente.count()) and agente.first.get_attribute("aria-pressed") == "true"
+
+
 def _desligar_agente(pg):
     """Contas novas do Flow abrem com o modo Agente ligado e o painel do agente aberto à direita: o pedido iria
     para o assistente, não direto para a geração. Desliga o Agente e fecha esse painel (visto em 18/11/2026)."""
-    agente = pg.get_by_role("button", name="Agente", exact=True)
-    if agente.count() and agente.first.get_attribute("aria-pressed") == "true":
-        agente.first.click()
+    if _agente_ligado(pg):
+        pg.get_by_role("button", name=AGENTE).first.click()
         pg.wait_for_timeout(800)
     painel = pg.locator("button[aria-label='Fechar']").filter(has_not_text="left_panel_close")
     if pg.get_by_role("button", name="Iniciar nova sessão").count() and painel.count():
@@ -333,25 +363,77 @@ def _desligar_agente(pg):
         pg.wait_for_timeout(800)
 
 
+def _modo_direto(pg, tipo):
+    """Layout novo do Flow (liberado aos poucos desde dez/2026): a caixa de comando é do agente e não tem o botão de
+    configuração. Digitar "/image" ou "/video" gera direto, sem o agente, e o botão volta. Devolve True nesse layout."""
+    remover = pg.get_by_role("button", name=SELETORES["remover_comando"])
+    if remover.count():  # sobrou de um pedido anterior
+        remover.first.click()
+        pg.wait_for_timeout(800)
+    config = pg.get_by_role("button", name=SELETORES["config"])
+    if config.count():
+        return False
+    _limpar_caixa(pg)
+    pg.keyboard.type("/")
+    pg.wait_for_timeout(1200)
+    comando = pg.locator(".cdk-overlay-container [role=option]", has_text=COMANDOS_DIRETOS[tipo])
+    if comando.count():
+        comando.first.click()
+        pg.wait_for_timeout(1200)
+    if not config.count():
+        sys.exit("Não achei o botão de configuração nem o comando direto do Flow: a tela mudou. Rode `mapear`. "
+                 "Nada foi gerado.")
+    return True
+
+
+def _conferir_geracao_direta(pg):
+    """Última trava antes de gerar: com o agente na caixa de comando, o pedido viraria uma conversa, e ele pode
+    gerar (e gastar) por conta própria."""
+    if _agente_ligado(pg) or not pg.get_by_role("button", name=SELETORES["config"]).count():
+        sys.exit("A caixa de comando está com o agente do Flow, não na geração direta. Nada foi gerado.")
+
+
+def _pular_tour(pg):
+    """Aviso de novidades do Flow ("1 / 5"), que cobre a tela e bloqueia os cliques."""
+    tour = pg.locator(".walkthrough-dialog")
+    for nome in ("Pular", "Concluir"):
+        botao = tour.get_by_role("button", name=nome, exact=True)
+        if botao.count():
+            botao.first.click()
+            pg.wait_for_timeout(800)
+            return
+
+
+def _filtrar_grade(pg, rotulo):
+    """Filtro da grade. Desde dez/2026 é só um ícone, com o nome no aria-label; antes era o texto."""
+    alvo = pg.get_by_role("button", name=rotulo, exact=True)
+    if not alvo.count():
+        alvo = pg.get_by_text(rotulo, exact=True)
+    if not alvo.count():
+        sys.exit(f"Não achei o filtro {rotulo}: o Flow mudou a tela. Rode `mapear`. Nada foi gerado.")
+    alvo.first.click()
+
+
 def _preparar(pg):
-    """Tela limpa: sem painel aberto, sem busca filtrando a grade, vendo todas as mídias, comando vazio,
+    """Tela limpa: sem tour nem painel aberto, sem busca filtrando a grade, vendo todas as mídias, comando vazio,
     modo Agente desligado."""
+    _pular_tour(pg)
     _fechar_paineis(pg)
     _desligar_agente(pg)
     limpar = pg.get_by_role("button", name="Limpar entrada da pesquisa")
     if limpar.count() and limpar.first.is_visible():
         limpar.first.click()
         pg.wait_for_timeout(500)
-    pg.get_by_text("Todas as mídias", exact=True).first.click()
+    _filtrar_grade(pg, SELETORES["todas_midias"])
     pg.wait_for_timeout(1000)
     _apagar_comando(pg)
 
 
-def _ir_ao_projeto(pg):
+def _ir_ao_projeto(pg, preparar=True):
     arq = conta(ATUAL)["projeto"]
     url = arq.read_text(encoding="utf-8").strip() if arq.exists() else ""
     # ?hl=pt-BR: cada conta pode estar em outro idioma, e os SELETORES são em português
-    pg.goto((url or URL).split("?")[0] + "?hl=pt-BR")
+    pg.goto((url or URL).split("?")[0] + "?hl=pt-BR", wait_until="domcontentloaded", timeout=60000)
     # o Flow às vezes nunca fica "networkidle" (visto em 27/10): espera o load e segue
     try:
         pg.wait_for_load_state("networkidle", timeout=20000)
@@ -359,26 +441,74 @@ def _ir_ao_projeto(pg):
         pg.wait_for_load_state("load")
         pg.wait_for_timeout(5000)
     if not url:
+        aba = pg.get_by_role("tab", name=SELETORES["aba_projetos"])  # layout novo: "Novo projeto" fica nesta aba
+        if aba.count():
+            aba.first.click()
+            pg.wait_for_timeout(3000)
         _clicar(pg, "novo_projeto")
         pg.wait_for_url(re.compile(r".*/project/.*"), timeout=60000)
         arq.parent.mkdir(parents=True, exist_ok=True)
         arq.write_text(pg.url.split("?")[0], encoding="utf-8")
     pg.wait_for_timeout(2000)
-    _preparar(pg)
+    if preparar:
+        _preparar(pg)
 
 
 def _saldo(pg):
-    texto = pg.inner_text("body")
-    if ler_saldo(texto) is None:
+    valor = ler_saldo(pg.inner_text("body"))
+    if valor is None:
         _clicar(pg, "avatar")
-        pg.wait_for_timeout(1500)
-        texto = pg.inner_text("body")
+        for _ in range(20):  # o painel da conta abre antes de o saldo carregar (até 10 s)
+            pg.wait_for_timeout(500)
+            valor = ler_saldo(pg.inner_text("body"))
+            if valor is not None:
+                break
         _fechar_paineis(pg)
-    return ler_saldo(texto)
+    return valor
+
+
+_PROPORCAO = re.compile(r"^\d+:\d+")
+
+
+def _listas_do_menu(pg, de_formato):
+    """Listas suspensas do menu de configuração. Desde dez/2026, em imagem são duas: a do formato ("16:9") e a do
+    modelo ("Nano Banana 2.1"). Em vídeo, só a do modelo."""
+    botoes = pg.locator(".cdk-overlay-container button", has_text="arrow_drop_down")
+    todas = [botoes.nth(i) for i in range(botoes.count())]
+    return [b for b in todas if bool(_PROPORCAO.match(b.inner_text().strip())) == de_formato]
+
+
+def _primeira_linha(el):
+    """A opção da lista tem a proporção numa linha ("16:9") e o apelido na outra ("Widescreen")."""
+    return el.inner_text().strip().splitlines()[0].strip()
+
+
+def _formato(pg, formato):
+    """Imagem: lista suspensa (desde dez/2026). Vídeo: botões. Na lista, confere o que ficou marcado."""
+    lista = _listas_do_menu(pg, de_formato=True)
+    if not lista:
+        _clicar(pg, "formato", exato=True)
+        return
+    if _primeira_linha(lista[0]) == formato:
+        return
+    lista[0].click()
+    pg.wait_for_timeout(800)
+    itens = pg.locator(".cdk-overlay-container [role=menuitemradio]")
+    alvo = [itens.nth(i) for i in range(itens.count()) if _primeira_linha(itens.nth(i)) == formato]
+    if not alvo:
+        sys.exit(f"O Flow não oferece o formato {formato}. Nada foi gerado.")
+    alvo[0].click()
+    pg.wait_for_timeout(800)
+    lista = _listas_do_menu(pg, de_formato=True)
+    if not lista or _primeira_linha(lista[0]) != formato:
+        sys.exit(f"Não consegui marcar o formato {formato}. Nada foi gerado.")
 
 
 def _modelo(pg, nome):
-    botao = pg.locator(".cdk-overlay-container button", has_text="arrow_drop_down").first
+    listas = _listas_do_menu(pg, de_formato=False)
+    if not listas:
+        sys.exit("Não achei a lista de modelos no menu do Flow: a tela mudou. Rode `mapear`. Nada foi gerado.")
+    botao = listas[0]
     if nome in botao.inner_text():
         return
     botao.click()
@@ -386,35 +516,41 @@ def _modelo(pg, nome):
     pg.locator(".cdk-overlay-container [role=menuitem], .cdk-overlay-container [role=option], .cdk-overlay-container button",
                has_text=nome).last.click()
     pg.wait_for_timeout(800)
+    if not any(nome in b.inner_text() for b in _listas_do_menu(pg, de_formato=False)):
+        sys.exit(f"O modelo {nome} não ficou marcado no Flow. Nada foi gerado.")
 
 
 def _duracao_barra(pg, segundos):
-    """Omni 1.2: barra de 3 a 15 s com passo de 1. Home vai a 3 s e cada seta soma 1 s; confere o valor ao final."""
+    """Barra de duração: Home vai a 3 s e cada seta soma 1 s; confere o valor ao final."""
     barra = pg.locator(".cdk-overlay-container").get_by_role("slider").first
+    passo = passo_da_barra(segundos, int(barra.get_attribute("max")))
     barra.focus()
     pg.keyboard.press("Home")
-    for _ in range(segundos - 3):
+    for _ in range(passo):
         pg.keyboard.press("ArrowRight")
     pg.wait_for_timeout(400)
-    if barra.input_value() != str(segundos - 3):  # o valor da barra é o passo (0 a 12); o rótulo mostra passo + 3
+    if barra.input_value() != str(passo):  # o valor da barra é o passo (0 a 12); o rótulo mostra passo + 3
         sys.exit(f"A barra de duração ficou no passo {barra.input_value()}, o combinado era {segundos} s. Nada foi gerado.")
 
 
-def _configurar(pg, opcoes, custo_esperado, segundos=None, teto=None):
+def _configurar(pg, tipo, opcoes, custo_esperado, segundos=None):
     """Marca cada opção e confere o custo que o próprio Flow mostra antes de fechar o menu."""
     _fechar_paineis(pg)
+    direto = _modo_direto(pg, tipo)
     _clicar(pg, "config")
     pg.wait_for_timeout(800)
-    for chave in opcoes:
+    for chave in opcoes_do_menu(opcoes, direto):
         if chave in ("omni", "nano"):
             _modelo(pg, SELETORES[chave])
         elif chave == "duracao_barra":
             _duracao_barra(pg, segundos)
+        elif chave == "formato":
+            _formato(pg, SELETORES["formato"])
         else:
-            _clicar(pg, chave, exato=chave in ("x1", "duracao", "formato", "resolucao"))
+            _clicar(pg, chave, exato=chave in ("x1", "resolucao"))
         pg.wait_for_timeout(400)
     pg.wait_for_timeout(600)
-    mostrado = conferir_custo_menu(ler_custo_menu(pg.locator(".cdk-overlay-container").inner_text()), custo_esperado, teto)
+    mostrado = conferir_custo_menu(ler_custo_menu(pg.locator(".cdk-overlay-container").inner_text()), custo_esperado)
     _fechar_paineis(pg)
     return mostrado
 
@@ -426,50 +562,160 @@ def _apagar_comando(pg):
         pg.wait_for_timeout(500)
 
 
+def nome_no_flow(arquivo):
+    """Nome da imagem no projeto do Flow: <nome>_<código do conteúdo>.<ext>. O mesmo arquivo tem sempre o mesmo nome:
+    se já foi enviado, basta marcar com @. Se o arquivo mudar, o nome muda, e a imagem antiga não é usada por engano."""
+    arquivo = Path(arquivo)
+    base = unicodedata.normalize("NFKD", arquivo.stem).encode("ascii", "ignore").decode()
+    base = re.sub(r"[^A-Za-z0-9-]+", "-", base).strip("-")[:30] or "imagem"
+    return f"{base}_{hashlib.sha256(arquivo.read_bytes()).hexdigest()[:10]}{arquivo.suffix.lower()}"
+
+
+def codigo_da_imagem(nome):
+    """O código do conteúdo no fim do nome. É ele que identifica a imagem: a mesma foto salva com outro nome de arquivo
+    já está no projeto do mesmo jeito."""
+    return Path(nome).stem.rsplit("_", 1)[-1]
+
+
+def _anexar(pg, arquivos):
+    """Prende as imagens ao pedido, na ordem, marcando cada uma com @ na caixa do comando. Só sobe a que ainda não está
+    no projeto. Devolve os nomes marcados."""
+    _apagar_comando(pg)
+    if not arquivos:
+        return []
+    _limpar_caixa(pg)
+    marcadas, enviadas = [], 0
+    for arquivo in arquivos:
+        nome = nome_no_flow(arquivo)
+        if codigo_da_imagem(nome) not in map(codigo_da_imagem, marcadas):
+            enviadas += _por_no_pedido(pg, arquivo, nome)
+            marcadas.append(nome)
+    print(f"Imagens de referência: {len(marcadas)} marcadas com @ ({enviadas} enviadas agora, "
+          f"{len(marcadas) - enviadas} já estavam no projeto)")
+    return marcadas
+
+
+def _por_no_pedido(pg, arquivo, nome):
+    """Marca a imagem com @; se ela não estiver no projeto, envia antes. Devolve True se precisou enviar."""
+    if _marcar(pg, nome):
+        return False
+    _enviar_arquivo(pg, arquivo, nome)
+    if not _marcar(pg, nome, espera=60):
+        sys.exit(f"A imagem {nome} foi enviada, mas o Flow não a ofereceu no @. Rode de novo. Nada foi gerado.")
+    return True
+
+
+def _marcar(pg, nome, espera=4):
+    """Digita @ no fim da caixa, procura a imagem pelo código do nome e a escolhe: ela entra no texto e presa ao pedido.
+    False se ela não está no projeto (em até `espera` segundos)."""
+    codigo = codigo_da_imagem(nome)
+    _fim_da_caixa(pg)
+    mencoes = pg.locator(".ProseMirror .mention-chip")
+    antes = mencoes.count()
+    pg.keyboard.type("@")
+    busca = pg.get_by_label(SELETORES["pesquisar"], exact=True)
+    busca.wait_for(timeout=15000)
+    busca.press_sequentially(codigo)
+    opcao = pg.locator(".cdk-overlay-container [role=option]").filter(has_text=codigo)
+    limite = time.time() + espera
+    while not opcao.count() and time.time() < limite:
+        pg.wait_for_timeout(250)
+    if not opcao.count():
+        pg.keyboard.press("Escape")  # fecha a busca e tira o @ da caixa
+        pg.wait_for_timeout(800)
+        return False
+    limite = time.time() + 90  # recém-enviada, ela ainda processa (rodinha na miniatura) e o Flow ignora o clique
+    while mencoes.count() <= antes:
+        if time.time() > limite:
+            sys.exit(f"O Flow não marcou a imagem {nome} na caixa do comando. Nada foi gerado.")
+        if opcao.count() and not opcao.first.locator("[role=progressbar]").count():
+            opcao.first.click()
+        pg.wait_for_timeout(1000)
+    return True
+
+
 def _subir_imagem(pg, arquivo, limpar=True):
-    """Envia a imagem com nome único (cena + horário) e coloca no comando. Assim nunca pega uma imagem antiga."""
+    """Uma imagem no pedido (para quem monta o comando por fora). Também só envia se ela não estiver no projeto."""
+    if limpar:
+        _apagar_comando(pg)
+        _limpar_caixa(pg)
+    return _por_no_pedido(pg, arquivo, nome_no_flow(arquivo))
+
+
+def _enviar_arquivo(pg, arquivo, nome):
+    """Envia o arquivo ao projeto com o nome fixo e espera ele aparecer na lista."""
     pasta_tmp = Path(tempfile.mkdtemp(prefix="flow_"))
-    unico = pasta_tmp / f"{Path(arquivo).stem}_{time.strftime('%H%M%S')}{Path(arquivo).suffix}"
-    shutil.copy(arquivo, unico)
+    copia = pasta_tmp / nome
+    shutil.copy(arquivo, copia)
     try:
-        _enviar_arquivo(pg, unico, limpar)
+        _fechar_paineis(pg)
+        pg.get_by_role("button", name=SELETORES["elementos_add"]).first.click(force=True)
+        pg.wait_for_timeout(1000)
+        with pg.expect_file_chooser() as fc:
+            pg.locator(".cdk-overlay-container").get_by_text(SELETORES["enviar_midia"]).first.click()
+        fc.value.set_files(str(copia))
+        pg.wait_for_timeout(2000)
+        if pg.get_by_text("Direitos de uso desta imagem").count():
+            sys.exit(f"Conta {ATUAL}: o Flow pede para a pessoa aceitar 'Direitos de uso desta imagem' (só na 1ª vez). "
+                     "Peça para ela clicar em Concordo na janela e rode de novo. Nada foi gerado.")
+        pg.locator(".cdk-overlay-container").get_by_text(nome, exact=True).first.wait_for(timeout=120000)
+        pg.wait_for_timeout(1500)
+        _fechar_paineis(pg)
     finally:
         shutil.rmtree(pasta_tmp, ignore_errors=True)
 
 
-def _enviar_arquivo(pg, unico, limpar):
-    _fechar_paineis(pg)
-    if limpar:
-        _apagar_comando(pg)
-    pg.get_by_role("button", name=SELETORES["elementos_add"]).first.click(force=True)
-    pg.wait_for_timeout(1000)
-    with pg.expect_file_chooser() as fc:
-        pg.locator(".cdk-overlay-container").get_by_text(SELETORES["enviar_midia"]).first.click()
-    fc.value.set_files(str(unico))
-    pg.wait_for_timeout(2000)
-    if pg.get_by_text("Direitos de uso desta imagem").count():
-        sys.exit(f"Conta {ATUAL}: o Flow pede para a pessoa aceitar 'Direitos de uso desta imagem' (só na 1ª vez). "
-                 "Peça para ela clicar em Concordo na janela e rode de novo. Nada foi gerado.")
-    item = pg.locator(".cdk-overlay-container").get_by_text(unico.name, exact=True).first
-    item.wait_for(timeout=120000)
-    pg.wait_for_timeout(1500)
-    item.click()
-    pg.wait_for_timeout(1000)
-    pg.locator(".cdk-overlay-container").get_by_text(SELETORES["incluir"], exact=True).click()
-    pg.wait_for_timeout(1500)
-    _fechar_paineis(pg)
+def _montar_pedido(pg, configurar, arquivos):
+    """Configura e marca as imagens. O envio às vezes trava a lista do Flow: recarrega e tenta mais uma vez (nada foi
+    gerado ainda, e a imagem que já subiu é só marcada). Devolve (custo mostrado, nomes marcados)."""
+    from playwright.sync_api import TimeoutError as Travou
+    for tentativa in (1, 2):
+        try:
+            return configurar(), _anexar(pg, arquivos)
+        except Travou:
+            if tentativa == 2:
+                raise
+            print("O Flow travou ao montar o pedido; recarregando a página (nada foi gerado).")
+            _ir_ao_projeto(pg)
 
 
-def _escrever_comando(pg, texto):
+def _limpar_caixa(pg):
     """A caixa do comando é um editor ProseMirror (não é a busca do topo)."""
     caixa = pg.locator(".ProseMirror[contenteditable=true]").last
     caixa.click()
     pg.keyboard.press("Control+A")
     pg.keyboard.press("Delete")
+    return caixa
+
+
+def _fim_da_caixa(pg):
+    """Cursor no fim da caixa do comando, sem clicar (o clique pode cair em cima de uma imagem marcada)."""
+    pg.locator(".ProseMirror[contenteditable=true]").last.focus()
+    pg.keyboard.press("Control+End")
+
+
+JS_PEDIDO = """() => {
+    const caixa = [...document.querySelectorAll('.ProseMirror[contenteditable=true]')].pop().cloneNode(true);
+    const mencoes = [...caixa.querySelectorAll('.mention-chip')].map(m => { m.remove(); return m.textContent.trim(); });
+    return {mencoes, texto: caixa.textContent || ''}; }"""
+
+
+def conferir_pedido(na_caixa, nomes, pedido):
+    """A caixa tem de ter as imagens do pedido, na ordem ("first attached photo" = a 1ª), e o texto depois delas."""
+    junta = lambda s: "".join((s or "").split())  # a caixa muda espaços e quebras de linha
+    if [codigo_da_imagem(m) for m in na_caixa["mencoes"]] != [codigo_da_imagem(n) for n in nomes]:
+        sys.exit(f"As imagens marcadas na caixa ({na_caixa['mencoes']}) não são as do pedido ({list(nomes)}). "
+                 "Nada foi gerado.")
+    if not junta(na_caixa["texto"]).startswith(junta(pedido)[:40]):
+        sys.exit("O texto não entrou na caixa do comando. Nada foi gerado.")
+
+
+def _escrever_comando(pg, texto, mencoes=()):
+    """Escreve o pedido depois das imagens marcadas com @ (`mencoes`). Sem elas, limpa a caixa antes."""
+    _fim_da_caixa(pg) if mencoes else _limpar_caixa(pg)
     pg.keyboard.insert_text(texto)
     pg.wait_for_timeout(500)
-    if texto[:40] not in caixa.inner_text():
-        sys.exit("O texto não entrou na caixa do comando. Nada foi gerado.")
+    conferir_pedido(pg.evaluate(JS_PEDIDO), mencoes, texto)
 
 
 JS_TILES = """t => [...document.querySelectorAll('flow-grid-tile-container')]
@@ -486,8 +732,8 @@ ENVIADO = re.compile(r"\.(jpe?g|png|webp|mp4|mov)$", re.I)
 
 
 def baixado_ok(tipo, corpo, content_type):
-    """Recusa miniatura ou página no lugar da mídia: imagem original tem centenas de KB, vídeo mais ainda."""
-    minimo = 200_000 if tipo == "video" else 150_000
+    """Recusa miniatura ou página no lugar da mídia. Imagem de fundo liso tem ~100 KB; a miniatura, ~40 KB."""
+    minimo = 200_000 if tipo == "video" else 70_000
     return (content_type or "").startswith(tipo) and len(corpo) >= minimo
 
 
@@ -528,27 +774,10 @@ def escolher_nova(antes, tiles):
     return None
 
 
-def escolher_imagem_principal(imagens):
-    """Na página da mídia aberta, a imagem principal é a que ocupa mais área na tela (as da faixa de cima
-    são miniaturas pequenas na tela, mesmo com arquivo grande). Ignora ícones (< 500 px)."""
-    candidatas = [i for i in imagens if i["w"] >= 500 and i["h"] >= 500]
-    return max(candidatas, key=lambda i: i["area"])["src"] if candidatas else None
-
-
-JS_IMAGENS_DA_PAGINA = """() => [...document.querySelectorAll('img')].map(i => {
-    const r = i.getBoundingClientRect();
-    return {src: i.currentSrc || i.src, w: i.naturalWidth, h: i.naturalHeight, area: r.width * r.height};
-}).filter(x => x.src)"""
-
-
-def _link_original_imagem(pg, nome):
-    """Desde 17/11/2026 a miniatura da grade é um WebP pequeno. A imagem em tamanho original (1K) aparece
-    ao abrir a mídia: abre a página dela (…/edit/<id>) e pega a imagem principal."""
-    if "/edit/" not in pg.url:
-        pg.locator(f'flow-grid-tile-container[aria-label="{nome}"]').first.click()
-        pg.wait_for_url(re.compile(r".*/edit/.*"), timeout=60000)
-    pg.wait_for_timeout(3000)
-    return escolher_imagem_principal(pg.evaluate(JS_IMAGENS_DA_PAGINA))
+def link_original(link):
+    """A miniatura da grade é um WebP pequeno (".../asb/ID=s512-rw"). Trocando o fim por "=s0" vem a imagem
+    original (1K, JPEG). Desde dez/2026 a página da mídia não mostra mais a imagem inteira num <img>."""
+    return re.sub(r"=[a-z0-9-]+$", "", link) + "=s0"
 
 
 def _link_da_midia(pg, tipo, nome):
@@ -576,11 +805,8 @@ def ler_marcador(saida):
 
 def _mostrar_tipo(pg, tipo):
     """Filtra a grade (Imagens / Vídeos) para achar uma mídia mais antiga pelo nome."""
-    rotulo = "Vídeos" if tipo == "video" else "Imagens"
-    alvo = pg.get_by_text(rotulo, exact=True)
-    if alvo.count():
-        alvo.first.click()
-        pg.wait_for_timeout(2500)
+    _filtrar_grade(pg, "Vídeos" if tipo == "video" else "Imagens")
+    pg.wait_for_timeout(2500)
 
 
 # Quadro de falha na grade (ex.: "Falha / Esta geração talvez viole nossas políticas... Não houve cobrança").
@@ -638,7 +864,7 @@ def _data_url(corpo, tipo="image/jpeg"):
 
 
 def eh_copia_de_referencia(diferencas):
-    """Logo depois de gerar, a página da mídia às vezes ainda mostra a imagem de referência no lugar da nova
+    """Logo depois de gerar, o Flow às vezes ainda entrega a imagem de referência no lugar da nova
     (visto em 18/11/2026). Se o baixado é praticamente igual a uma referência, não é a imagem gerada."""
     return any(d is not None and d < DIFERENCA_MINIMA for d in diferencas)
 
@@ -654,7 +880,7 @@ def _diferencas(pg, corpo, referencias):
     return out
 
 
-def _enviar_e_baixar(pg, prompt, tipo, destino, conferir_antes=None, referencias=()):
+def _enviar_e_baixar(pg, prompt, tipo, destino, conferir_antes=None, referencias=(), mencoes=()):
     """tipo: 'image' ou 'video'. Gera, espera aparecer a mídia gerada na grade e baixa o tamanho original.
     Logo que a mídia aparece, grava o marcador: se o download falhar, rodar de novo só baixa, sem gerar
     (e sem gastar) outra vez. `conferir_antes` roda depois de escrever o pedido e antes de clicar em gerar."""
@@ -668,9 +894,10 @@ def _enviar_e_baixar(pg, prompt, tipo, destino, conferir_antes=None, referencias
         antes = contar(pg.evaluate(JS_TILES, tipo))
         falhas_antes = _falhas(pg)
         _desligar_agente(pg)  # o Agente sempre desligado: com ele ligado o pedido vira conversa e não gera
-        _escrever_comando(pg, prompt)
+        _escrever_comando(pg, prompt, mencoes)
         if conferir_antes:
             conferir_antes()
+        _conferir_geracao_direta(pg)
         _clicar(pg, "gerar")
         nova = None
     voltas, limite = 0, time.time() + ESPERA_GERACAO_MS / 1000
@@ -703,18 +930,17 @@ def _enviar_e_baixar(pg, prompt, tipo, destino, conferir_antes=None, referencias
         if tentativa and tentativa % 6 == 0:
             pg.reload()
             pg.wait_for_timeout(8000)
+        if not pendente:
+            nova = escolher_nova(antes, pg.evaluate(JS_TILES, tipo)) or nova
+        link = _link_da_midia(pg, tipo, nova["nome"]) or nova["src"]
         if tipo == "image":
-            link = _link_original_imagem(pg, nova["nome"]) or nova["src"]
-        else:
-            if not pendente:
-                nova = escolher_nova(antes, pg.evaluate(JS_TILES, tipo)) or nova
-            link = _link_da_midia(pg, tipo, nova["nome"]) or nova["src"]
+            link = link_original(link)
         resposta = pg.request.get(link)
         corpo = resposta.body() if resposta.ok else b""
         if baixado_ok(tipo, corpo, resposta.headers.get("content-type")):
             if tipo == "image" and eh_copia_de_referencia(_diferencas(pg, corpo, referencias)):
                 corpo = b""
-                continue  # a página ainda mostra a referência: espera a imagem nova carregar
+                continue  # ainda veio a referência: espera a imagem nova carregar
             break
     else:
         sys.exit(f"A mídia ({nova['nome']}) foi gerada mas não baixou inteira. Rode o mesmo comando de novo: "
@@ -789,23 +1015,30 @@ def mostrar_gastos(dias=None):
 OPCOES_PREF = {
     # Só o que a ferramenta usa. Estilo, idioma, música e legendas ficam no prompt da pessoa.
     "formato": ("9:16", "16:9", "1:1", "4:3", "3:4", "depende"),
-    "download": ("720p", "1080p", "depende"),  # 1080p = versão ampliada do Flow, cobrada à parte
+    "download": ("720p", "1080p", "depende"),  # 1080p = versão ampliada do Flow (só planos pagos)
 }
 
-# Baixar a versão ampliada em 1080p (menu "Baixar mídia" > "1080p Resolução ampliada"): 5 créditos por vídeo,
-# lido no Flow em 16/11/2026. 4K exige upgrade do plano e fica de fora (o robô nunca clica em upgrade).
-CUSTO_1080P = 5
+# Baixar a versão ampliada em 1080p (menu "Baixar mídia" > "1080p Aprimorada"), só nos planos pagos. Custo em
+# 17/12/2026 (ajuda do Google): 0 até 10 s e 1 crédito por segundo acima disso. O 4K fica de fora (50 créditos, Ultra).
 ESPERA_1080P_S = 12 * 60  # o Flow processa a ampliação (~1,5 min num vídeo de 15 s, testado em 16/11/2026)
 
 
+def custo_1080p(segundos):
+    return max(0, segundos - DURACAO_GRATIS)
+
+
 def ler_custo_1080p(texto):
-    m = re.search(r"(\d+)\s*créditos", texto or "")
+    """Preço no item do menu. Sem falar em crédito, não tem custo; se falar e não der para ler, None (não chuta)."""
+    if "crédito" not in (texto or ""):
+        return 0
+    m = re.search(r"(\d+)\s*crédito", texto)
     return int(m.group(1)) if m else None
 
 
-def conferir_custo_1080p(mostrado):
-    if mostrado != CUSTO_1080P:
-        sys.exit(f"O Flow mostra {mostrado} créditos para o 1080p, o combinado era {CUSTO_1080P}. Nada foi gasto.")
+def conferir_custo_1080p(mostrado, teto):
+    if mostrado is None or mostrado > teto:
+        sys.exit(f"O Flow mostra {mostrado} créditos para o 1080p e o combinado foi {teto}. Nada foi gasto no 1080p: "
+                 "se a pessoa aprovar, rode `ampliar` com --max N.")
     return mostrado
 
 
@@ -869,10 +1102,11 @@ def login(n=1):
 
 
 def mapear(saida=None):
+    """Lista os botões da tela. Não depende de nenhum filtro ou menu: serve justamente para quando o Flow mudou."""
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         ctx, pg = _abrir(p)
-        _ir_ao_projeto(pg)
+        _ir_ao_projeto(pg, preparar=False)
         nomes = pg.evaluate("""() => [...document.querySelectorAll('button,[role=button],[role=menuitem],[role=tab],[role=option]')]
             .map(e => (e.getAttribute('aria-label') || e.innerText || '').trim().replace(/\\s+/g,' '))
             .filter(Boolean)""")
@@ -911,6 +1145,7 @@ def _ler_prompt(prompt, arquivo):
 def gerar_imagem(prompt, saida, referencias=(), formato="9:16"):
     """Imagem no Nano Banana (sem crédito). `referencias`: imagens que entram junto no comando (mesma pessoa, estilo...)."""
     _nao_sobrescrever(saida)
+    conferir_formato("image", formato)
     contas = contas_com_login()
     if contas:  # imagem não gasta crédito: usa a primeira conta liberada (FLOW_CONTAS / ordem)
         usar(contas[0])
@@ -919,10 +1154,9 @@ def gerar_imagem(prompt, saida, referencias=(), formato="9:16"):
         ctx, pg = _abrir(p)
         _ir_ao_projeto(pg)
         SELETORES["formato"] = formato
-        _configurar(pg, ["aba_imagem", "formato", "nano", "x1"], 0)
-        for i, arq in enumerate(referencias):
-            _subir_imagem(pg, arq, limpar=(i == 0))
-        destino = _enviar_e_baixar(pg, prompt, "image", saida, referencias=referencias)
+        _, mencoes = _montar_pedido(
+            pg, lambda: _configurar(pg, "image", ["aba_imagem", "formato", "nano", "x1"], 0), referencias)
+        destino = _enviar_e_baixar(pg, prompt, "image", saida, referencias=referencias, mencoes=mencoes)
         registrar_gasto("imagem", ATUAL, 0, destino)
         ctx.close()
     return destino
@@ -937,24 +1171,15 @@ def gerar_video(prompt, imagens, saida, segundos, confirmo, maximo=None, modo="e
     if modo == "frames":
         sys.exit("O modo Frames não está no script: gere pelo Chrome (referencias/flow-navegador.md).")
     _nao_sobrescrever(saida)
-    extra = CUSTO_1080P if baixar == "1080p" else 0
+    conferir_formato("video", formato)
+    custo = custo_video(segundos)
+    extra = custo_1080p(segundos) if baixar == "1080p" else 0
     if baixar == "1080p":
         _nao_sobrescrever(saida_1080p(saida))
-    custo = custo_conhecido(segundos)
-    teto_geracao = None
-    if custo is None:
-        if maximo is None:
-            sys.exit(f"Não sei o custo de {segundos} s: rode com --max N (teto aprovado pela pessoa); "
-                     "o script confere o preço que o Flow mostra antes de gerar. Nada foi gasto.")
-        teto_geracao = maximo - extra
-        if teto_geracao <= 0:
-            sys.exit(f"O limite combinado ({maximo}) não cobre nem o 1080p ({extra}). Nada foi gasto.")
-        para_saldo = maximo
-    else:
-        para_saldo = custo + extra
-        if maximo is not None and para_saldo > maximo:
-            sys.exit(f"O clipe custa {para_saldo} ({custo} + {extra} do 1080p), acima do limite combinado ({maximo}). "
-                     "Nada foi gasto.")
+    para_saldo = custo + extra
+    if maximo is not None and para_saldo > maximo:
+        sys.exit(f"O clipe custa {para_saldo} ({custo} + {extra} do 1080p), acima do limite combinado ({maximo}). "
+                 "Nada foi gasto.")
     pendente = ler_marcador(saida)
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
@@ -965,7 +1190,7 @@ def gerar_video(prompt, imagens, saida, segundos, confirmo, maximo=None, modo="e
             destino = _enviar_e_baixar(pg, prompt, "video", saida)
             if baixar == "1080p":
                 _ir_a_midia(pg, nome=_ULTIMA_MIDIA["nome"])
-                _baixar_1080p(pg, saida_1080p(saida))
+                _baixar_1080p(pg, saida_1080p(saida), extra)
             ctx.close()
             return destino
         saldos = {}
@@ -981,30 +1206,27 @@ def gerar_video(prompt, imagens, saida, segundos, confirmo, maximo=None, modo="e
         _ir_ao_projeto(pg)
         saldo_atual = _saldo(pg)
         conferir_gasto(saldo_atual, para_saldo)
-        mostrado = _configurar(pg, opcoes_video(segundos, modo, formato), custo, segundos, teto=teto_geracao)
-        print(f"Conta {n}, {mostrado} créditos no Omni {modelo_omni(segundos)} (720p), sobram {saldo_atual - mostrado}")
-        if not imagens:
-            _apagar_comando(pg)
-        for i, arq in enumerate(imagens):
-            _subir_imagem(pg, arq, limpar=(i == 0))
-        destino = _enviar_e_baixar(pg, prompt, "video", saida,
-                                   conferir_antes=lambda: _reconferir_custo(pg, custo, teto_geracao))
+        mostrado, mencoes = _montar_pedido(
+            pg, lambda: _configurar(pg, "video", opcoes_video(segundos, modo, formato), custo, segundos), imagens)
+        print(f"Conta {n}, {mostrado} créditos no {SELETORES['omni']} (720p), sobram {saldo_atual - mostrado}")
+        destino = _enviar_e_baixar(pg, prompt, "video", saida, mencoes=mencoes,
+                                   conferir_antes=lambda: _reconferir_custo(pg, custo))
         registrar_gasto("video", n, mostrado, destino, saldo_depois=saldo_atual - mostrado)
         if baixar == "1080p":
             _ir_a_midia(pg, nome=_ULTIMA_MIDIA["nome"])
-            _baixar_1080p(pg, saida_1080p(saida))
+            _baixar_1080p(pg, saida_1080p(saida), extra)
         ctx.close()
     return destino
 
 
-def _reconferir_custo(pg, esperado, teto):
+def _reconferir_custo(pg, esperado):
     """Lê de novo o "A geração vai usar N créditos" logo antes de gerar (depois de subir as imagens e escrever
     o pedido), para nada ter mudado o custo no caminho."""
     _fechar_paineis(pg)
     _clicar(pg, "config")
     pg.wait_for_timeout(800)
     try:
-        conferir_custo_menu(ler_custo_menu(pg.locator(".cdk-overlay-container").inner_text()), esperado, teto)
+        conferir_custo_menu(ler_custo_menu(pg.locator(".cdk-overlay-container").inner_text()), esperado)
     finally:
         _fechar_paineis(pg)
 
@@ -1014,7 +1236,7 @@ def _nao_sobrescrever(saida):
         sys.exit(f"{saida} já existe. Apague ou escolha outro nome; nada foi gerado.")
 
 
-# ---------- 1080p: menu "Baixar mídia" > "1080p Resolução ampliada" (cobrado à parte) ----------
+# ---------- 1080p: menu "Baixar mídia" > "1080p Aprimorada" (só planos pagos) ----------
 
 def _ir_a_midia(pg, url=None, nome=None):
     """Abre a página do vídeo (…/edit/<id>): pelo link, ou clicando na miniatura pelo nome."""
@@ -1027,9 +1249,9 @@ def _ir_a_midia(pg, url=None, nome=None):
     pg.wait_for_timeout(4000)
 
 
-def _baixar_1080p(pg, destino):
+def _baixar_1080p(pg, destino, teto):
     """Confere o preço no menu, pede o 1080p e espera o arquivo: pelo evento de download do navegador ou,
-    se o Chrome salvar direto, pela pasta Downloads."""
+    se o Chrome salvar direto, pela pasta Downloads. Conta sem plano pago: avisa e devolve None."""
     baixados = []
     pg.on("download", lambda d: baixados.append(d))
     pg.get_by_role("button", name=SELETORES["baixar"]).first.click()
@@ -1042,15 +1264,19 @@ def _baixar_1080p(pg, destino):
     if any(x in texto for x in PROIBIDOS):
         pg.keyboard.press("Escape")
         raise RuntimeError(f"Opção proibida: {texto}")
+    if not item.is_enabled():
+        pg.keyboard.press("Escape")
+        print("O 1080p só existe nos planos pagos do Google AI e esta conta não tem. Fica o vídeo em 720p.")
+        return None
     try:
-        conferir_custo_1080p(ler_custo_1080p(texto))
+        custo = conferir_custo_1080p(ler_custo_1080p(texto), teto)
     except SystemExit:
         pg.keyboard.press("Escape")
         raise
     pasta = Path.home() / "Downloads"
     inicio = time.time() - 2
     item.click()
-    print(f"1080p pedido ({CUSTO_1080P} créditos). O Flow está ampliando; pode levar alguns minutos.")
+    print(f"1080p pedido ({custo} créditos). O Flow está ampliando; pode levar alguns minutos.")
     limite = time.time() + ESPERA_1080P_S
     destino = Path(destino)
     destino.parent.mkdir(parents=True, exist_ok=True)
@@ -1070,29 +1296,28 @@ def _baixar_1080p(pg, destino):
     if destino.stat().st_size < 500_000:
         sys.exit(f"O arquivo 1080p ficou pequeno demais ({destino.stat().st_size} bytes). Confira no Flow.")
     print(f"1080p salvo em {destino}")
-    registrar_gasto("1080p", ATUAL, CUSTO_1080P, destino)
+    registrar_gasto("1080p", ATUAL, custo, destino)
     return destino
 
 
 def ampliar(midia, saida, confirmo, maximo=None):
-    """1080p de um vídeo que já está no Flow (o link da página dele). Gasta crédito: exige `confirmo`."""
+    """1080p de um vídeo que já está no Flow (o link da página dele). Até 10 s não tem custo; acima disso gasta
+    crédito e precisa de `maximo`, o teto aprovado pela pessoa. Exige `confirmo`."""
     if not confirmo:
         sys.exit("Gasto não confirmado. Rode de novo com --confirmo depois de a pessoa aprovar o custo.")
     if not str(midia).startswith("https://flow.google.com/"):
         sys.exit("O link precisa ser da página do vídeo no Flow (https://flow.google.com/...). Nada foi gasto.")
     _nao_sobrescrever(saida)
-    if maximo is not None and CUSTO_1080P > maximo:
-        sys.exit(f"O 1080p custa {CUSTO_1080P}, acima do limite combinado ({maximo}). Nada foi gasto.")
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         ctx, pg = _abrir(p)
         _ir_ao_projeto(pg)
-        saldo_atual = _saldo(pg)
-        conferir_gasto(saldo_atual, CUSTO_1080P)
-        print(f"Conta {ATUAL}: {saldo_atual} créditos, o 1080p usa {CUSTO_1080P}.")
+        conferir_gasto(_saldo(pg), maximo or 0)
         _ir_a_midia(pg, url=midia)
-        destino = _baixar_1080p(pg, saida)
+        destino = _baixar_1080p(pg, saida, maximo or 0)
         ctx.close()
+    if destino is None:
+        sys.exit("Nada foi baixado.")
     return destino
 
 
@@ -1265,42 +1490,35 @@ def juntar(entradas, saida, transicao="corte", musica=None, volume_musica=0.15, 
 DURACAO_RECOMENDADA = 60  # sem limite; recomendação: vídeo final de até 1 minuto
 
 
-def opcoes_de_duracao(total, folga=2):
-    """Jeitos de dividir `total` segundos em clipes que o Flow gera, com o custo de cada jeito. Uma opção por
-    quantidade de clipes (a mais barata). Se der para fechar o total exato, só mostra as exatas; senão, as mais
-    próximas (até `folga` segundos de diferença)."""
-    from itertools import combinations_with_replacement
-    tabela = CUSTO_OMNI[os.environ.get("FLOW_OMNI", "1.1")]
-    duracoes = sorted(tabela)
-    melhores = {}
-    for n in range(1, (total + folga) // min(duracoes) + 1):
-        for combo in combinations_with_replacement(sorted(duracoes, reverse=True), n):
-            if len(set(combo)) > 2:  # no máximo dois tamanhos de clipe: fácil de entender e de montar
-                continue
-            soma = sum(combo)
-            dif = abs(soma - total)
-            if dif > folga:
-                continue
-            custo = sum(tabela[d] for d in combo)
-            chave = (dif, custo, max(combo) - min(combo))
-            k = (n, soma)  # uma opção por quantidade de clipes e por duração final (24 s e 26 s aparecem as duas)
-            if k not in melhores or chave < melhores[k][0]:
-                melhores[k] = (chave, {"clipes": list(combo), "total": soma, "creditos": custo})
-    ops = [o for _, o in sorted(melhores.values(), key=lambda x: x[0])]
-    exatas = [o for o in ops if o["total"] == total]
-    escolhidas = exatas or ops
-    return sorted(escolhidas, key=lambda o: (abs(o["total"] - total), o["creditos"], len(o["clipes"])))[:5]
+def opcoes_de_duracao(total):
+    """Jeitos de dividir `total` segundos em clipes iguais (ou com 1 s de diferença), com o custo de cada jeito.
+    Como o Omni 1.2 faz qualquer duração de 3 a 15 s, sempre fecha o total exato. Até 4 opções com clipes de até
+    10 s (qualquer conta), das que têm menos cortes, e 1 com clipes maiores (só plano pago, mais cara)."""
+    ops = []
+    for n in range(1, total // DURACAO_MIN + 1):
+        base, sobra = divmod(total, n)
+        clipes = [base + 1] * sobra + [base] * (n - sobra)
+        if clipes[0] <= DURACAO_MAX:
+            ops.append({"clipes": clipes, "creditos": sum(custo_video(s) for s in clipes)})
+    comuns = [o for o in ops if o["clipes"][0] <= DURACAO_GRATIS]
+    longas = [o for o in ops if o["clipes"][0] > DURACAO_GRATIS]
+    return comuns[:4] + sorted(longas, key=lambda o: o["creditos"])[:1]
 
 
 def texto_opcoes(total, com_1080p=False):
-    from collections import Counter as _C
+    if total < DURACAO_MIN:
+        return f"O clipe mais curto do Flow tem {DURACAO_MIN} s."
     linhas = [f"Opções para um vídeo de {total} s:"]
     for i, o in enumerate(opcoes_de_duracao(total), 1):
-        partes = " + ".join(f"{q} vídeo{'s' if q > 1 else ''} de {d} s" for d, q in sorted(_C(o["clipes"]).items(), reverse=True))
-        extra = f" (+{CUSTO_1080P * len(o['clipes'])} no 1080p)" if com_1080p else ""
-        aviso = "" if o["total"] == total else f" · fica com {o['total']} s"
-        linhas.append(f"  {i}. {partes} = {o['total']} s → {o['creditos']} créditos{extra}{aviso}")
-    linhas.append("10 s é o mais barato por segundo; mais clipes curtos = mais cortes e mais custo.")
+        clipes = o["clipes"]
+        partes = " + ".join(f"{q} vídeo{'s' if q > 1 else ''} de {d} s" for d, q in sorted(Counter(clipes).items(), reverse=True))
+        extra = f" (+{sum(custo_1080p(s) for s in clipes)} no 1080p)" if com_1080p else ""
+        aviso = " · só em plano pago" if clipes[0] > DURACAO_GRATIS else ""
+        linhas.append(f"  {i}. {partes} = {total} s → {o['creditos']} créditos{extra}{aviso}")
+    linhas.append("De 3 a 10 s, cada segundo custa 3 créditos: dividir em mais clipes só aumenta os cortes. "
+                  "De 11 a 15 s, cada segundo extra custa 6 e só existe nos planos pagos.")
+    if com_1080p:
+        linhas.append("O download em 1080p só existe nos planos pagos e não tem custo em clipes de até 10 s.")
     if total > DURACAO_RECOMENDADA:
         linhas.append(f"Não há limite de duração, mas o recomendado é até {DURACAO_RECOMENDADA} s (1 minuto): "
                       "mais longo custa mais e prende menos a atenção.")
@@ -1320,12 +1538,13 @@ def resumo_do_projeto(proj):
         seg = int(c.get("segundos", 0))
         cred = 0
         if c.get("prompt_video"):
-            base = custo_conhecido(seg) if seg else 0
-            if base is None:
-                if c.get("max") is None:
-                    sys.exit(f"Cena {n}: custo de {seg} s não está na tabela; ponha \"max\" (teto aprovado).")
-                base = int(c["max"])
-            cred = base + (CUSTO_1080P if c.get("baixar") == "1080p" else 0)
+            if seg:
+                try:
+                    cred = custo_video(seg)
+                except SystemExit as e:
+                    sys.exit(f"Cena {n}: {e}")
+            if c.get("baixar") == "1080p":
+                cred += custo_1080p(seg)
         cenas.append({**c, "n": n, "creditos": cred, "imagem": _nome_cena(n, "jpg"), "video": _nome_cena(n, "mp4")})
         total += cred
         duracao += seg
@@ -1624,15 +1843,10 @@ def plano_do_lote(itens, base):
             continue
         if ler_marcador(Path(base) / i["saida"]):
             continue
-        c = custo_conhecido(int(i["segundos"]))
-        if c is None:
-            if i.get("max") is None:
-                sys.exit(f"{i['saida']}: custo desconhecido ({i['segundos']} s). "
-                         "Ponha 'max' no item (teto aprovado). Nada foi gasto.")
-            c = int(i["max"])
-        custo += c
+        segundos = int(i["segundos"])
+        custo += custo_video(segundos)
         if i.get("baixar") == "1080p":
-            custo += CUSTO_1080P
+            custo += custo_1080p(segundos)
     return faltam, custo
 
 
