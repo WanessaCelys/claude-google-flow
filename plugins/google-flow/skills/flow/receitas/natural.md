@@ -19,9 +19,10 @@ Nesta ordem. Troque "vertical 9:16" pelo formato pedido ("horizontal 16:9", "squ
 
 **Variações da abertura**
 - Cena flagrante ou diálogo: mantenha "Nobody is looking at the camera".
-- Depoimento filmado por outra pessoa: a pessoa fala para quem filma. Tire "Nobody is looking at the camera" e diga "like a casual video being recorded" (ex.: "taken by her daughter").
+- Depoimento filmado por outra pessoa: a imagem mostra a pessoa olhando para a câmera, como quem grava um vídeo. Tire "Nobody is looking at the camera" e diga "looking at the camera, like a casual video being recorded" (ex.: "taken by her daughter"). No vídeo, só ela fala; quem filma fica em silêncio (bloco SPEAKER em `receitas/video.md`).
 - Selfie de verdade (ela mesma segura o celular): abra com "Unedited vertical 9:16 front-camera iPhone selfie, held at arm's length by the woman herself, …" e diga "one arm extended toward the camera, the phone itself not visible".
 - Mesma pessoa em outra imagem: passe a imagem anterior com `--ref` e comece com "Same woman (and same …) as in the attached photo: keep their exact faces, hair, bodies, skin tone, ages and clothes. Same place, same light." Descreva só o que muda e termine com o bloco de naturalidade.
+- **Antes e depois:** a mesma pessoa, no mesmo cenário, com roupa diferente, para parecer outro dia. Vale para todos que aparecem nas duas partes. Passe a imagem do antes com `--ref` e comece com: "Same woman as in the attached photo, same place, on another day: keep her face, hair and age, but she is wearing <outra roupa>." O corpo só fica igual se a oferta não prometer mudar o corpo; se prometer (emagrecer, ganhar postura, ficar mais firme), escreva a mudança no depois, sem exagero: "she looks visibly slimmer, standing taller". Descreva também o que muda de propósito (expressão, postura) e termine com o bloco de naturalidade. O motivo: com a mesma roupa parece o mesmo minuto, e com outro lugar parece outra pessoa. Se a pessoa pedir lugares diferentes, siga o pedido.
 
 **Exemplo (cena flagrante):**
 ```
@@ -38,10 +39,12 @@ Real skin texture with visible pores, natural body hair. Framing slightly off-ce
 
 **Exemplo (depoimento):**
 ```
-Unedited vertical 9:16 iPhone photo taken by her son from a couple of meters away, an ordinary weekday evening at home, like a casual video selfie being recorded, not a professional photoshoot. A 58-year-old ordinary woman, slightly overweight, short grey hair, wearing a clean light blue blouse and dark trousers, sitting on the arm of a fabric sofa, looking at the camera and talking naturally, one hand open in a small gesture, relaxed half smile. Setting: a simple middle-class living room, a TV rack, a potted plant, a window with the last daylight mixed with a warm ceiling lamp. No people in the background. Real skin texture with visible pores, natural body hair. Framing slightly off-center, slight tilt, shot at chest height. Ordinary iPhone quality: sharp, everything in focus, mild noise, true-to-life colors, no background blur, no filter. No readable text, logos or brand names anywhere.
+Unedited vertical 9:16 iPhone photo taken by her son from a couple of meters away, an ordinary weekday evening at home, like a casual video being recorded, not a professional photoshoot. A 58-year-old ordinary woman, slightly overweight, short grey hair, wearing a clean light blue blouse and dark trousers, sitting on the arm of a fabric sofa, looking at the camera and talking naturally, one hand open in a small gesture, relaxed half smile. Setting: a simple middle-class living room, a TV rack, a potted plant, a window with the last daylight mixed with a warm ceiling lamp. No people in the background. Real skin texture with visible pores, natural body hair. Framing slightly off-center, slight tilt, shot at chest height. Ordinary iPhone quality: sharp, everything in focus, mild noise, true-to-life colors, no background blur, no filter. No readable text, logos or brand names anywhere.
 ```
 
 **Nunca escreva:** "professional photo", "cinematic", "bokeh", "studio lighting", "8k", "masterpiece", "ultra realistic" (deixam com cara de IA). Nada de texto, logo ou marca na imagem. Roupa gasta ou suja só se a cena pedir.
+
+**Depoimento:** uma imagem só, a pessoa no cenário, nunca close. A continuação nasce do próprio vídeo, sem imagem nova (veja `receitas/video.md`).
 
 ## Logo ou nome da marca na imagem
 

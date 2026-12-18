@@ -1,5 +1,31 @@
 # Histórico de versões
 
+## 1.0.2 (18/12/2026)
+
+Depoimento contínuo, conferência do vídeo inteiro e correções para Mac, Linux e conta gratuita.
+
+- **Estender (planos pagos):** comando novo `estender`, em que o próprio Flow continua o vídeo sem corte e com a mesma voz. Cada vez soma de 3 a 10 s, pelo mesmo preço de um clipe novo. `--ensaio` confere tudo e para antes de gerar (0 créditos); `--link` serve quando falta a ficha. Cada vídeo ganha ao lado um `<video>.flow.json` com a conta e o endereço dele no Flow, que permite estender em outro dia.
+- **Antes de estender:** o robô confere se o vídeo aberto no Flow é o mesmo do arquivo e se ele ainda não foi estendido. Se o menu mostra "Refazer extensão", avisa que o vídeo já foi estendido, sem culpar o plano da conta.
+- **"Refazer extensão" é proibido:** ele gera e cobra na hora, sem confirmar. Entrou na lista de botões que o robô nunca clica, junto com "Fazer upgrade" e "Adicionar créditos".
+- **Modo projeto contínuo:** `"continuidade": true` (Estender) ou `"quadro"` (conta gratuita: o vídeo seguinte começa do quadro final do anterior). O lote para entre as partes, para conferir antes de continuar. O robô põe sozinho os blocos SPEAKER (só a pessoa da imagem fala), ENDING (a fala termina 1 s antes do fim) e de continuação, sem repetir o que o prompt já tem.
+- **Outro ângulo sem imagem nova:** a cena pode usar uma imagem que já existe (`"imagem": "cena01.jpg"`), com o plano escrito no prompt do vídeo.
+- **`quadro`:** `--inteiro` monta uma folha com um quadro por segundo do vídeo todo, para conferir antes de mostrar; sem `--inteiro`, mostra os quadros do fim, e `--em` salva o escolhido.
+- **`juntar`:** `--depoimento` faz corte seco com zoom de 1.2 no vídeo 2, tira o trecho parado em volta do corte e iguala o volume; `--zoom` muda a aproximação. Mantém os 24 quadros por segundo do Flow (antes convertia para 30, o que dava um tranco).
+- **Tempo esgotado:** se o vídeo não aparece na grade a tempo, o robô deixa um marcador. Rodar o mesmo comando só procura e baixa, sem gerar nem cobrar de novo. O SKILL.md explica o que fazer quando o Flow recusa sem avisar, inclusive tentar as instruções em português.
+- **Plano pago ou gratuito:** virou pergunta inicial (`preferencias --plano`). Ela decide o 1080p, os clipes acima de 10 s e o Estender.
+- **`opcoes`:** marca a divisão que não serve para o depoimento com Estender (cada continuação vai até 10 s).
+- **`ampliar`:** aceita o vídeo baixado e usa a conta em que ele foi gerado, lida do `.flow.json`.
+- **Várias contas:** `mapear` e `ampliar` respeitam `FLOW_CONTAS`, que também libera as contas 4 em diante.
+- **Receita nova `receitas/video.md`:** câmera (tomada contínua por padrão), depoimento, um falante por clipe no diálogo, antes e depois com outra roupa no mesmo cenário, mãos e celular, e o aviso de não pôr fala na boca de pessoa real sem autorização.
+- **Regras de aprovação:** o que mudou é mostrado de novo antes de gerar; o que já foi aprovado gera na hora; uma pergunta só para as imagens e o custo dos vídeos; vídeo com defeito refaz só aquele clipe, com o custo aprovado antes. A skill avisa sempre que abre algo na tela e segue o próprio caminho, sugerindo antes qualquer ideia nova.
+- **Fala:** 10 s comportam cerca de 41 palavras (era 46), deixando 1 s livre no fim.
+- **Referência retocada:** uma foto com edição pequena não é mais confundida com a original (a diferença mínima caiu de 4 para 2).
+- **Mac e Linux:** os atalhos de teclado da caixa de comando passam a usar as teclas do Mac (Cmd+A e Cmd+seta para baixo), e o `fechar` volta a fechar o Chrome do robô (a expressão do `pkill` estava num formato que ele não entende). O README explica `python3` e a instalação com `--user` ou num ambiente próprio.
+- **Instalação:** o ffmpeg passou a ser obrigatório (estender, conferir e juntar) e o `verificar` diz quando falta. Ele também confere a versão do Playwright (1.45 ou mais nova) e não diz mais "login salvo" só porque a pasta do perfil existe.
+- **Pasta de trabalho:** os comandos rodam da pasta do projeto, com o caminho completo do robô. Nada é gravado dentro da pasta do plugin, que é trocada a cada atualização.
+- **Storyboard novo:** a página começa por quem aparece e onde (personagens, fotos enviadas e fotos do lugar). O vídeo contínuo aparece como um vídeo só, sem corte. Com vários cenários, as cenas seguidas no mesmo lugar formam um momento, e cada cena mostra o ângulo. Os prompts ficam fechados, com botão Copiar, e a pergunta da etapa fica sempre à vista no pé da página. Campos novos, opcionais e só de exibição: `cenario`, `plano` e `fotos_do_lugar` (não mudam prompt, lote nem custo).
+- **Textos:** a falta de saldo manda esperar os créditos renovarem ou usar menos segundos. README e SECURITY.md dizem que a página do storyboard baixa as fontes de letra do Google Fonts.
+
 ## 1.0.1 (17/12/2026)
 
 Correção: o Google mudou a tela e os preços do Flow em dezembro e a 1.0.0 parou de funcionar (travava antes de gerar, sem gastar crédito). **Se você tem a 1.0.0, atualize.**

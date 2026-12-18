@@ -11,9 +11,10 @@
 - Baixa a mídia nova pelo link direto (`flow-content.google/...` ou `flow.google.com/asb/...`) e recusa arquivo pequeno (miniatura).
 
 ## Pelo Chrome, passo a passo
+- **Botões que nunca se clicam:** "Fazer upgrade", "Adicionar créditos" e "Refazer extensão" (este gera e cobra na hora, sem confirmar). Não clique em botão que você não conhece só para ver o que ele faz: alguns gastam crédito sem perguntar.
 - Endereço: **https://flow.google.com** → "Novo projeto" (no layout novo, dentro da aba "Projetos").
 - **Dois layouts (dez/2026):** no comum, o botão de configuração fica ao lado da seta e o "Agente do Flow" precisa estar desligado. No novo, a caixa de comando é do agente ("Nova conversa"): digite `/` e escolha **/image** ou **/video** para gerar direto, e o botão de configuração aparece. Se um aviso de novidades ("1 / 5") cobrir a tela, clique em "Pular".
-- **Saldo:** avatar (canto superior direito ou, no layout novo, inferior esquerdo) → "N créditos do Google Flow". Nunca clique em "Fazer upgrade" nem "Adicionar créditos".
+- **Saldo:** avatar (canto superior direito ou, no layout novo, inferior esquerdo) → "N créditos do Google Flow".
 - **Configuração:** botão ao lado da seta de enviar (mostra, por exemplo, "Vídeo · 720p · 10s · x1"). Ali: Imagem ou Vídeo; para vídeo, **Elementos** (a imagem como referência) ou **Frames** (quadro inicial e final); formato (na imagem é uma lista suspensa); modelo; **720p**; duração; **x1**. O menu mostra "A geração vai usar N créditos": confira com a pessoa antes de enviar.
 - **Imagem que já está no projeto:** não envie de novo. Na caixa do comando, digite `@`, busque pelo nome e clique nela: ela entra no texto e fica presa ao pedido. Repita para cada imagem, na ordem que o prompt cita, e escreva o texto depois.
 - **Enviar imagem de referência (só na 1ª vez):** "+" ao lado da caixa → "Fazer upload de mídia" → escolha o arquivo → espere a rodinha da miniatura sumir (antes disso o Flow ignora o clique) → clique nele na lista → "Incluir no comando".
